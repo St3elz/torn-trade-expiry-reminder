@@ -1,0 +1,810 @@
+// ==UserScript==
+// @name         Torn Trade Expiry Reminder
+// @namespace    https://www.torn.com/
+// @author       St3elz
+// @version      1.8.1
+// @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
+// @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
+// @match        https://www.torn.com/*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  // ---------- Settings & storage ----------
+  const KEY_CFG = 'ttr_cfg_v1';
+  const KEY_TIMERS = 'ttr_timers_v1';
+  const DEFAULTS = {
+    durationMin: 360, // Maximum trade duration (6 h), used as a fallback if the countdown cannot be read
+    warnMin: 10,     // Warn this many minutes BEFORE expiry
+    sound: true,
+    vibrate: true,
+    notify: true,    // Browser notification (if available)
+    apiKey: '',      // Torn API key (Tampermonkey only; Torn PDA supplies it automatically)
+    lang: 'auto',        // 'auto' | 'de' | 'en'
+    settingsOpen: false, // "Settings" section expanded?
+    manualOpen: false    // "Manual timer" section expanded?
+  };
+
+  const load = (key, fallback) => {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; }
+    catch (e) { return fallback; }
+  };
+  const save = (key, val) => {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* ignore */ }
+  };
+
+  let cfg = Object.assign({}, DEFAULTS, load(KEY_CFG, {}));
+  let timers = load(KEY_TIMERS, {});
+
+  const saveCfg = () => save(KEY_CFG, cfg);
+  const saveTimers = () => save(KEY_TIMERS, timers);
+
+  // ---------- Language (German / English) ----------
+  const I18N = {
+    de: {
+      fabTitle: 'Trade-Erinnerung', activeTimers: 'Aktive Trade-Timer', noTimers: 'Keine aktiven Timer.',
+      expired: 'abgelaufen', remove: 'Entfernen', settings: 'Einstellungen', manual: 'Manueller Timer',
+      duration: 'Trade-Laufzeit (Min)', warn: 'Warnung vorher (Min)', sound: 'Ton', vibrate: 'Vibration',
+      notify: 'Benachrichtigung', apiKey: 'Torn-API-Key', apiKeyPhPda: 'PDA: automatisch', apiKeyPh: '16 Zeichen',
+      language: 'Sprache', langAuto: 'Automatisch', nameLookup: 'Namensabfrage: {0}',
+      stReady: 'bereit', stNoKey: 'Kein API-Key (dann Name aus der Seite)', stOk: 'API OK',
+      stErr: 'API-Fehler {0}', stBadKey: 'API-Fehler {0} (Key ungültig)', stUnreach: 'API nicht erreichbar',
+      restart: 'Aktuellen Trade neu starten', noTradeOpen: 'Kein Trade geöffnet', diag: 'Diagnose kopieren',
+      addTimer: 'Timer hinzufügen', name: 'Name', minutes: 'Minuten', defaultName: 'Trade',
+      bannerSoon: '{0} läuft in {1} ab!', bannerGone: '{0} ist abgelaufen!', openTrade: 'Trade öffnen',
+      notifBody: '{0} läuft bald ab!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}'
+    },
+    en: {
+      fabTitle: 'Trade reminder', activeTimers: 'Active trade timers', noTimers: 'No active timers.',
+      expired: 'expired', remove: 'Remove', settings: 'Settings', manual: 'Manual timer',
+      duration: 'Trade duration (min)', warn: 'Warn before (min)', sound: 'Sound', vibrate: 'Vibration',
+      notify: 'Notification', apiKey: 'Torn API key', apiKeyPhPda: 'PDA: automatic', apiKeyPh: '16 characters',
+      language: 'Language', langAuto: 'Automatic', nameLookup: 'Name lookup: {0}',
+      stReady: 'ready', stNoKey: 'No API key (name taken from the page)', stOk: 'API OK',
+      stErr: 'API error {0}', stBadKey: 'API error {0} (invalid key)', stUnreach: 'API unreachable',
+      restart: 'Restart current trade', noTradeOpen: 'No trade open', diag: 'Copy diagnostics',
+      addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
+      bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
+      notifBody: '{0} is about to expire!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}'
+    }
+  };
+  // "auto": German if the browser/app language is German, English otherwise
+  const lang = () => (cfg.lang === 'de' || cfg.lang === 'en'
+    ? cfg.lang
+    : (/^de/i.test(navigator.language || '') ? 'de' : 'en'));
+  const T = (k, ...args) => {
+    let s = (I18N[lang()][k] !== undefined ? I18N[lang()][k] : (I18N.en[k] !== undefined ? I18N.en[k] : k));
+    args.forEach((v, i) => { s = s.replace('{' + i + '}', v); });
+    return s;
+  };
+
+  // ---------- Helpers ----------
+  const fmt = (ms) => {
+    const neg = ms < 0;
+    let s = Math.floor(Math.abs(ms) / 1000);
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60); s -= m * 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return (neg ? '-' : '') + (h > 0 ? h + ':' + pad(m) : m) + ':' + pad(s);
+  };
+
+  const el = (tag, props = {}, children = []) => {
+    const e = document.createElement(tag);
+    Object.assign(e, props);
+    children.forEach((c) => e.append(c));
+    return e;
+  };
+
+  // ---------- Trade detection ----------
+  function currentTradeId() {
+    if (!/trade\.php/i.test(location.pathname)) return null;
+    const m = location.hash.match(/ID=(\d+)/i);
+    return m ? m[1] : null;
+  }
+
+  // Reads the countdown after "Exp:" on the trade page.
+  // Supports "Exp: 2 hrs 6 mins", "Exp: 05:59:12", "Exp: 59:12" and "Exp: 5h 59m 12s" (as well as "expires in ...").
+  const MAX_TRADE_MS = 6 * 3600000;
+  const parseExpiryFromPage = () => parseExpiry((document.body && document.body.innerText) || '');
+  function parseExpiry(text) {
+    let total = null;
+
+    // 1) Colon format: H:MM:SS or MM:SS
+    let m = text.match(/\bExp(?:ires?)?\s*:\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/i);
+    if (m) {
+      total = m[3] != null
+        ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) * 1000
+        : (+m[1] * 60 + +m[2]) * 1000;
+    } else {
+      // 2) Units: "5h 59m 12s", "5 hours 59 minutes"
+      // Covers e.g. "2 hrs 6 mins", "1 hr 1 min", "5 hours 59 minutes", "5h 59m 12s"
+      const UNIT = '(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|h|m|s)';
+      m = text.match(new RegExp('\\bExp(?:ires?)?\\s*(?::|\\bin\\b)\\s*[-\u2013\u2014]?\\s*((?:\\d+\\s*' + UNIT + '\\b[\\s,and]*)+)', 'i'));
+      if (m) {
+        const unitMs = { d: 864e5, h: 36e5, m: 6e4, s: 1e3 };
+        const re = new RegExp('(\\d+)\\s*(' + UNIT + ')\\b', 'gi');
+        let p;
+        total = 0;
+        while ((p = re.exec(m[1])) !== null) total += parseInt(p[1], 10) * unitMs[p[2][0].toLowerCase()];
+      }
+    }
+    if (total == null || total <= 0) return null;
+    return Math.min(total, MAX_TRADE_MS);
+  }
+
+  function registerTrade(id) {
+    const now = Date.now();
+    if (!timers[id]) {
+      timers[id] = {
+        id,
+        label: T('tradeFallback', id),
+        expiresAt: now + cfg.durationMin * 60000,
+        src: 'default',
+        warned: false
+      };
+      saveTimers();
+    }
+  }
+
+  // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
+  const KEY_NAMES = 'ttr_names_v1'; // Cache: Torn ID -> name
+  const KEY_OWN = 'ttr_own_v1';     // Cache: own Torn ID (to exclude it)
+  const PDA_KEY = '###PDA-APIKEY###'; // Torn PDA replaces this placeholder with your API key automatically
+  const validKey = (k) => /^[a-zA-Z0-9]{16}$/.test(k || '');
+  const apiKey = () => (validKey(PDA_KEY) ? PDA_KEY : (validKey(cfg.apiKey) ? cfg.apiKey : ''));
+
+  let apiStatus = null; // { k: translation key, a: argument }
+  let apiBackoffUntil = 0;
+
+  // Single request
+  async function apiGet(path) {
+    const key = apiKey();
+    if (!key) { apiStatus = { k: 'stNoKey' }; throw new Error('nokey'); }
+    const r = await fetch('https://api.torn.com/' + path + (path.includes('?') ? '&' : '?') + 'key=' + key);
+    const j = await r.json();
+    if (j && j.error) { const e = new Error('api' + j.error.code); e.code = j.error.code; throw e; }
+    return j;
+  }
+
+  // Tries several paths in turn (API v1, then v2) and pauses for 60 s after a failure
+  async function apiTry(paths) {
+    if (Date.now() < apiBackoffUntil) throw new Error('backoff');
+    let last = null;
+    for (const p of paths) {
+      try { const j = await apiGet(p); apiStatus = { k: 'stOk' }; return j; }
+      catch (e) { last = e; if (e.message === 'nokey' || e.code === 2) break; }
+    }
+    if (last && last.message !== 'nokey') {
+      apiBackoffUntil = Date.now() + 60000;
+      apiStatus = last.code ? { k: last.code === 2 ? 'stBadKey' : 'stErr', a: last.code } : { k: 'stUnreach' };
+    }
+    throw last || new Error('api');
+  }
+
+  async function nameForId(xid) {
+    const names = load(KEY_NAMES, {});
+    if (names[xid]) return names[xid];
+    const j = await apiTry(['user/' + xid + '?selections=basic', 'v2/user/' + xid + '/basic']);
+    const name = j && (j.name || (j.profile && j.profile.name));
+    if (name) { names[xid] = name; save(KEY_NAMES, names); return name; }
+    return null;
+  }
+
+  async function ownId() {
+    const key = apiKey();
+    const c = load(KEY_OWN, null);
+    if (c && c.k === key && c.id) return c.id;
+    const j = await apiTry(['user/?selections=basic', 'v2/user/basic']);
+    const id = j && (j.player_id || (j.profile && j.profile.id));
+    if (id) { save(KEY_OWN, { k: key, id: String(id) }); return String(id); }
+    return null;
+  }
+
+  // Profile links in the main area of the page: map XID -> displayed name (fallback if the API returns nothing)
+  const LINKS = 'a[href*="XID="]';
+  const OWN_AREA = '#sidebarroot, #sidebar, [class*="sidebar"]';
+  const SKIP_AREA = OWN_AREA + ', #chatRoot, header, footer';
+  const xidOf = (a) => { const m = (a.getAttribute('href') || '').match(/XID=(\d+)/i); return m ? m[1] : null; };
+  const cleanName = (s) => (s || '').replace(/\[\d+\]/g, '').replace(/\s+/g, ' ').trim();
+
+  // Name from text, attributes (data-placeholder, title, aria-label) or image titles/alt texts
+  function linkName(a) {
+    const cands = [
+      a.getAttribute('data-placeholder'), a.getAttribute('title'), a.getAttribute('aria-label'),
+      a.textContent
+    ];
+    a.querySelectorAll('[title], [alt], [data-placeholder]').forEach((n) => {
+      cands.push(n.getAttribute('title'), n.getAttribute('alt'), n.getAttribute('data-placeholder'));
+    });
+    for (const c of cands) {
+      const n = cleanName(c);
+      if (n && !/^\d+$/.test(n) && n.length <= 30) return n;
+    }
+    return '';
+  }
+
+  function collectProfileLinks() {
+    const own = new Set();
+    const found = new Map();
+    document.querySelectorAll(LINKS).forEach((a) => {
+      const x = xidOf(a);
+      if (!x) return;
+      if (a.closest(OWN_AREA)) { own.add(x); return; }
+      if (a.closest(SKIP_AREA)) return;
+      const n = linkName(a);
+      if (!found.has(x) || (!found.get(x) && n)) found.set(x, n);
+    });
+    return { own, found };
+  }
+
+  const inflight = {};
+  async function resolvePartner(tradeId) {
+    if (inflight[tradeId]) return;
+    inflight[tradeId] = true;
+    try {
+      const { own, found } = collectProfileLinks();
+      try { const o = await ownId(); if (o) own.add(o); } catch (e) { /* without a key, detection continues via the sidebar */ }
+
+      const others = [...found.keys()].filter((x) => !own.has(x));
+      let xid = null;
+      if (others.length === 1) xid = others[0];
+      else if (others.length > 1 && own.size) xid = others[0];
+      if (!xid) return; // ambiguous -> better to show "Trade #ID" than a wrong name
+
+      let name = null;
+      try { name = await nameForId(xid); } catch (e) { /* fallback: name from the link */ }
+      const label = name || found.get(xid) || T('playerFallback', xid);
+
+      timers = load(KEY_TIMERS, timers);
+      const t = timers[tradeId];
+      if (!t) return;
+      const dup = Object.keys(timers).find((k) => k !== tradeId && timers[k].fromList && timers[k].partnerId === xid);
+      if (dup && !t.fromList) { delete timers[tradeId]; viewSkip.add(tradeId); saveTimers(); return; }
+      if (t.partnerId !== xid || t.label !== label || t.nameFinal !== !!name) {
+        t.partnerId = xid; t.label = label; t.nameFinal = !!name;
+        saveTimers();
+      }
+    } finally { inflight[tradeId] = false; }
+  }
+
+  // ---------- Trade title ----------
+  const mainArea = () => document.querySelector('#mainContainer') || document.body;
+
+  // Best effort: "Title:/Titel:/Description:/Beschreibung: ..." in the text, or elements with a matching class
+  function findTradeTitle() {
+    const main = mainArea();
+    const text = main.innerText || '';
+    const m = text.match(/^\s*(?:trade\s+)?(?:title|titel|description|beschreibung)\s*[:\-\u2013]\s*(.{1,80})$/im);
+    if (m) return m[1].trim();
+    const e = main.querySelector('[class*="trade-title" i], [class*="tradeTitle" i], [class*="trade-desc" i], [class*="tradeDesc" i]');
+    const v = e && (e.value || e.textContent || '').replace(/\s+/g, ' ').trim();
+    return v && v.length <= 80 ? v : null;
+  }
+
+  // "Ghost Trade" or "GT" as a separate word, case-insensitive
+  const isGhost = (title) => /(^|[^a-z0-9])(ghost\s*trade|gt)([^a-z0-9]|$)/i.test(title || '');
+
+  // Diagnostics: compact snapshot of the trade page to share (profile links, title candidates, start of the text)
+  function diagnose() {
+    const main = mainArea();
+    const out = ['URL: ' + location.href, '--- Profile links ---'];
+    [...document.querySelectorAll(LINKS)].slice(0, 10).forEach((a) => {
+      const chain = [];
+      let q = a.parentElement;
+      for (let i = 0; i < 4 && q; i++) {
+        const cls = typeof q.className === 'string' && q.className.trim() ? '.' + q.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+        chain.push(q.tagName.toLowerCase() + (q.id ? '#' + q.id : '') + cls);
+        q = q.parentElement;
+      }
+      out.push(a.outerHTML.slice(0, 300) + '   <= ' + chain.join(' < '));
+    });
+    out.push('--- Title/description candidates ---');
+    [...main.querySelectorAll('[class*="title" i], [class*="descr" i], [id*="title" i], [id*="descr" i], input[type="text"], textarea')]
+      .slice(0, 12).forEach((e) => out.push(e.tagName + ' class="' + e.className + '" id="' + e.id + '" text="' + ((e.value || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80)) + '"'));
+    const clean = (e) => e.outerHTML.replace(/<svg[\s\S]*?<\/svg>/gi, '<svg/>').replace(/\sstyle="[^"]*"/g, '').replace(/\s+/g, ' ').slice(0, 2500);
+    out.push('--- Trade container (HTML) ---');
+    const rowsD = tradeRows();
+    if (rowsD && rowsD.length) rowsD.slice(0, 2).forEach((r, i) => out.push('Row ' + (i + 1) + ': ' + clean(r)));
+    else { const bx = document.querySelector('#trade-container'); out.push(bx ? clean(bx) : '(no #trade-container)'); }
+    out.push('--- Text of the trade area ---');
+    out.push(((document.querySelector('#trade-container') || {}).innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40).join('\n'));
+    out.push('--- Text (start) ---');
+    out.push((main.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40).join('\n'));
+    return out.join('\n');
+  }
+
+  // ---------- Trade overview (trade.php without an open trade) ----------
+  // Each row of the "Current Trades" list provides the partner, the "Exp:" countdown and, if present, the trade link.
+  const pageStart = Date.now();
+  let lastList = 0;
+
+  // Only time values like "1 hrs 13 mins" (from the countdown element of a row)
+  function parseUnits(str) {
+    const unitMs = { d: 864e5, h: 36e5, m: 6e4, s: 1e3 };
+    const re = /(\d+)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|h|m|s)\b/gi;
+    let total = 0, p;
+    while ((p = re.exec(str || '')) !== null) total += parseInt(p[1], 10) * unitMs[p[2][0].toLowerCase()];
+    return total > 0 ? Math.min(total, MAX_TRADE_MS) : null;
+  }
+
+  // Remaining time of a list row: <span class="time">1 hrs 13 mins</span> directly under .desc
+  function rowRemaining(row) {
+    const te = row.querySelector('.desc > .time');
+    if (te) { const v = parseUnits(te.textContent); if (v != null) return v; }
+    return parseExpiry(row.innerText || '');
+  }
+
+  function tradeRows() {
+    const box = document.querySelector('#trade-container');
+    if (!box) return null;
+    // Everything after the "Past Trades" heading is not a current trade
+    const past = [...box.querySelectorAll('*')].find((e) => !e.children.length && /^\s*Past Trades\s*$/i.test(e.textContent));
+    return [...box.querySelectorAll('ul.trades-cont > li')].filter((r) => {
+      if (!r.querySelector(LINKS)) return false;
+      if (past && (past.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      return rowRemaining(r) != null; // current trades have a countdown, completed ones do not
+    });
+  }
+
+  // Trade ID of the row: link with ID=..., otherwise data attributes
+  function rowTradeId(row) {
+    const hit = [...row.querySelectorAll('a[href]')].map((a) => (a.getAttribute('href') || '').match(/[?&#]ID=(\d+)/i)).find(Boolean);
+    if (hit) return hit[1];
+    const d = row.querySelector('[data-trade-id], [data-tid]');
+    const v = d && (d.getAttribute('data-trade-id') || d.getAttribute('data-tid') || '').replace(/\D/g, '');
+    return v || null;
+  }
+
+  // Title: <p>Description: GT #1<span class="trade-status-indicator">...</span></p>
+  function rowTitle(row) {
+    const p = row.querySelector('.desc > p');
+    if (p) {
+      const c = p.cloneNode(true);
+      c.querySelectorAll('span').forEach((n) => n.remove());
+      const v = (c.textContent || '').replace(/\s+/g, ' ').replace(/^\s*(?:description|beschreibung|title|titel)\s*[:\-\u2013]\s*/i, '').trim();
+      return v && v !== '-' && v.length <= 80 ? v : null;
+    }
+    const m = (row.innerText || '').match(/^\s*(?:description|beschreibung|title|titel)\s*[:\-\u2013]\s*(.{1,80})$/im);
+    return m && m[1].trim() !== '-' ? m[1].trim() : null;
+  }
+
+  function scanTradeList() {
+    const now = Date.now();
+    if (now - lastList < 4000) return;
+    lastList = now;
+    const rows = tradeRows();
+    if (!rows) return;
+
+    timers = load(KEY_TIMERS, timers);
+    const seen = new Set();
+    let changed = false;
+
+    rows.forEach((row) => {
+      const link = row.querySelector(LINKS);
+      const xid = xidOf(link);
+      if (!xid) return;
+      const tid = rowTradeId(row);
+      const pkey = 'p' + xid;
+      const key = tid || pkey; // without a trade ID: one entry per partner
+      if (tid && !timers[tid] && timers[pkey] && timers[pkey].fromList) {
+        timers[tid] = timers[pkey]; timers[tid].id = tid; delete timers[pkey]; changed = true;
+      }
+      seen.add(key);
+
+      const name = linkName(link) || T('playerFallback', xid);
+      let t = timers[key];
+      if (!t) {
+        t = timers[key] = { id: key, label: name, expiresAt: now + cfg.durationMin * 60000, src: 'default', warned: false };
+        changed = true;
+      }
+      if (t.label !== name || t.partnerId !== xid || !t.fromList || t.miss) {
+        t.label = name; t.partnerId = xid; t.nameFinal = true; t.fromList = true; t.miss = 0; changed = true;
+      }
+
+      const title = rowTitle(row);
+      if ((title || null) !== (t.title || null)) { if (title) t.title = title; else delete t.title; changed = true; }
+
+      // The page shows the remaining time only to the minute and statically: recalculate only when the value changes
+      const remaining = rowRemaining(row);
+      if (remaining != null && (t.src !== 'page' || t.lastRem !== remaining)) {
+        const newExp = now + remaining;
+        t.expiresAt = newExp; t.src = 'page'; t.lastRem = remaining;
+        t.warned = newExp - now <= cfg.warnMin * 60000 ? t.warned : false;
+        changed = true;
+      }
+    });
+
+    // The overview is authoritative: trades that were missing from the list on two consecutive scans
+    // (completed/cancelled/old single-view timers) are removed. Manual timers stay.
+    Object.keys(timers).forEach((k) => {
+      const t = timers[k];
+      if (t.src === 'manual' || seen.has(k)) return;
+      t.miss = (t.miss || 0) + 1; changed = true;
+      if (t.miss >= 2) delete timers[k];
+    });
+    if (changed) saveTimers();
+  }
+
+  let lastParse = 0;
+  const viewSkip = new Set(); // single views already covered by a list timer
+  function syncFromPage(id) {
+    if (viewSkip.has(id)) return;
+    const now = Date.now();
+    if (now - lastParse < 5000) return;
+    lastParse = now;
+
+    const remaining = parseExpiryFromPage();
+    let t = timers[id];
+    if (remaining == null) {
+      // No countdown = completed/cancelled trade (or page not loaded yet)
+      if (t && !t.fromList) {
+        t.noCd = (t.noCd || 0) + 1;
+        if (t.noCd >= 3 || t.src !== 'page') delete timers[id];
+        saveTimers();
+      }
+      return;
+    }
+    if (!t) { registerTrade(id); t = timers[id]; }
+    t.noCd = 0;
+
+    // Determine the partner name until it is confirmed via the API
+    if (!t.nameFinal) resolvePartner(id);
+
+    // Take over the trade title
+    let title = null;
+    try { title = findTradeTitle(); } catch (e) { /* ignore invalid selectors in old WebViews */ }
+    if (title && title !== t.title) { t.title = title; saveTimers(); }
+
+    // Take over the remaining time from "Exp:"
+    const newExp = now + remaining;
+    if (t.src !== 'page' || t.lastRem !== remaining) {
+      t.expiresAt = newExp;
+      t.src = 'page';
+      t.lastRem = remaining;
+      t.warned = newExp - now <= cfg.warnMin * 60000 ? t.warned : false;
+    }
+    saveTimers();
+  }
+
+  // ---------- UI ----------
+  const css = `
+    #ttr-root{font:13px/1.35 Arial,sans-serif;color:#eee}
+    #ttr-fab{width:40px;height:40px;border-radius:50%;border:1px solid #555;background:#2b2b2b;color:#fff;font-size:20px;cursor:pointer;position:fixed;z-index:2147483646;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.9}
+    #ttr-badge{position:absolute;top:-4px;right:-4px;background:#d33;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;display:none}
+    #ttr-panel{display:none;position:fixed;z-index:2147483646;width:270px;max-width:90vw;max-height:75vh;overflow-y:auto;background:#2b2b2b;border:1px solid #555;border-radius:8px;padding:10px}
+    .ttr-list{max-height:220px;overflow-y:auto;padding-right:4px}
+    #ttr-panel h4{margin:0 0 6px;font-size:13px;color:#fff}
+    #ttr-panel label{display:flex;justify-content:space-between;align-items:center;margin:4px 0}
+    #ttr-panel input[type=number],#ttr-panel input[type=text],#ttr-panel input[type=password]{width:80px;background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px}
+    #ttr-panel button{background:#444;color:#fff;border:1px solid #666;border-radius:4px;padding:3px 8px;cursor:pointer;margin-top:4px}
+    .ttr-row{display:flex;justify-content:space-between;align-items:center;margin:3px 0;padding:3px 0;border-bottom:1px solid #3a3a3a}
+    .ttr-row.warn{color:#ffb74d}.ttr-row.exp{color:#ef5350}
+    .ttr-main{flex:1;min-width:0;margin-right:6px}
+    .ttr-time{margin:0 14px 0 10px;white-space:nowrap}
+    #ttr-panel .ttr-row button{margin:0 0 0 4px;padding:3px 9px;flex:none}
+    #ttr-panel select{background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px;max-width:130px}
+    .ttr-sub{font-size:10px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ttr-row.gt{background:rgba(171,71,188,.22);border-left:3px solid #ab47bc;padding-left:5px}
+    .ttr-row.gt .ttr-sub{color:#e1bee7;font-weight:bold}
+    #ttr-diag{width:100%;box-sizing:border-box;height:90px;margin-top:4px;background:#1b1b1b;color:#eee;border:1px solid #555;font-size:10px}
+    .ttr-hr{border:0;border-top:1px solid #444;margin:8px 0}
+    #ttr-panel summary{cursor:pointer;font-weight:bold;color:#fff;margin:8px 0 4px;padding:6px 0;border-top:1px solid #444;font-size:13px}
+    #ttr-banners{position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+    .ttr-banner{pointer-events:auto;background:#b71c1c;color:#fff;border-radius:8px;padding:10px 12px;font:14px/1.35 Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .ttr-banner button{background:#fff;color:#b71c1c;border:0;border-radius:4px;padding:4px 10px;font-weight:bold;cursor:pointer}
+    .ttr-banner a{color:#fff;text-decoration:underline}
+    .ttr-banner.gt{background:#6a1b9a}
+  `;
+
+  let root, fab, badge, panel, list, banners, apiStatusEl;
+  let resizeBound = false;
+
+  function buildUI() {
+    if (!document.getElementById('ttr-style')) document.head.append(el('style', { id: 'ttr-style', textContent: css }));
+
+    banners = banners || el('div', { id: 'ttr-banners' });
+    badge = el('span', { id: 'ttr-badge' });
+    fab = el('button', { id: 'ttr-fab', title: T('fabTitle'), textContent: '\u23F3' }, [badge]);
+    list = el('div', { className: 'ttr-list' });
+
+    const numInput = (key, min, max) => {
+      const i = el('input', { type: 'number', min, max, value: cfg[key] });
+      i.addEventListener('change', () => {
+        const v = Math.max(min, Math.min(max, parseInt(i.value, 10) || DEFAULTS[key]));
+        cfg[key] = v; i.value = v; saveCfg();
+      });
+      return i;
+    };
+    const chk = (key) => {
+      const i = el('input', { type: 'checkbox', checked: !!cfg[key] });
+      i.addEventListener('change', () => {
+        cfg[key] = i.checked; saveCfg();
+        if (key === 'notify' && i.checked && 'Notification' in window && Notification.permission === 'default') {
+          try { Notification.requestPermission(); } catch (e) { /* ignore */ }
+        }
+      });
+      return i;
+    };
+
+    const keyInput = el('input', {
+      type: 'password',
+      autocomplete: 'off',
+      placeholder: validKey(PDA_KEY) ? T('apiKeyPhPda') : T('apiKeyPh'),
+      value: cfg.apiKey || '',
+      disabled: validKey(PDA_KEY)
+    });
+    keyInput.addEventListener('change', () => {
+      cfg.apiKey = keyInput.value.trim(); saveCfg();
+      apiBackoffUntil = 0;
+      lastParse = 0; // determine the partner name again immediately
+    });
+    apiStatusEl = el('div', { style: 'font-size:11px;color:#aaa;margin:2px 0 4px' });
+
+    const addLabel = el('input', { type: 'text', placeholder: T('name'), value: T('defaultName') });
+    const addMin = el('input', { type: 'number', min: 1, max: 10080, value: cfg.durationMin });
+    const addBtn = el('button', { textContent: T('addTimer') });
+    addBtn.addEventListener('click', () => {
+      const id = 'm' + Date.now();
+      const mins = Math.max(1, parseInt(addMin.value, 10) || cfg.durationMin);
+      timers[id] = { id, label: addLabel.value || 'Trade', expiresAt: Date.now() + mins * 60000, src: 'manual', warned: false };
+      saveTimers(); render();
+    });
+
+    const diagBtn = el('button', { textContent: T('diag') });
+    const diagBox = el('textarea', { id: 'ttr-diag', readOnly: true, style: 'display:none' });
+    diagBtn.addEventListener('click', () => {
+      const txt = diagnose();
+      diagBox.value = txt; diagBox.style.display = 'block'; diagBox.select();
+      try { navigator.clipboard.writeText(txt); } catch (e) { /* text box for manual copying */ }
+    });
+
+    const resetBtn = el('button', { textContent: T('restart') });
+    resetBtn.addEventListener('click', () => {
+      const id = currentTradeId();
+      if (!id) { resetBtn.textContent = T('noTradeOpen'); setTimeout(() => (resetBtn.textContent = T('restart')), 1500); return; }
+      delete timers[id]; registerTrade(id); render();
+    });
+
+    const langSel = el('select', {}, [['auto', T('langAuto')], ['de', 'Deutsch'], ['en', 'English']]
+      .map(([v, l]) => el('option', { value: v, textContent: l })));
+    langSel.value = cfg.lang === 'de' || cfg.lang === 'en' ? cfg.lang : 'auto';
+    langSel.addEventListener('change', () => { cfg.lang = langSel.value; saveCfg(); rebuildUI(); });
+
+    // Collapsible section; its state is saved
+    const section = (title, key, children) => {
+      const d = el('details', { open: !!cfg[key] }, [el('summary', { textContent: title }), ...children]);
+      d.addEventListener('toggle', () => { cfg[key] = d.open; saveCfg(); placePanel(); });
+      return d;
+    };
+
+    panel = el('div', { id: 'ttr-panel' }, [
+      el('h4', { textContent: T('activeTimers') }),
+      list,
+      section(T('settings'), 'settingsOpen', [
+        el('label', {}, [T('language'), langSel]),
+        el('label', {}, [T('duration'), numInput('durationMin', 1, 10080)]),
+        el('label', {}, [T('warn'), numInput('warnMin', 1, 1440)]),
+        el('label', {}, [T('sound'), chk('sound')]),
+        el('label', {}, [T('vibrate'), chk('vibrate')]),
+        el('label', {}, [T('notify'), chk('notify')]),
+        el('label', {}, [T('apiKey'), keyInput]),
+        apiStatusEl,
+        resetBtn,
+        diagBtn,
+        diagBox
+      ]),
+      section(T('manual'), 'manualOpen', [
+        el('label', {}, [T('name'), addLabel]),
+        el('label', {}, [T('minutes'), addMin]),
+        addBtn
+      ])
+    ]);
+
+    // Button can be dragged with finger/mouse (position is saved); a short tap opens the panel
+    let drag = null;
+    let moved = false;
+    fab.addEventListener('pointerdown', (e) => {
+      drag = { sx: e.clientX, sy: e.clientY, ox: parseFloat(fab.style.left) || 0, oy: parseFloat(fab.style.top) || 0 };
+      moved = false;
+      try { fab.setPointerCapture(e.pointerId); } catch (err) { /* not critical */ }
+    });
+    fab.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.sx;
+      const dy = e.clientY - drag.sy;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      moved = true;
+      setFabPos(drag.ox + dx, drag.oy + dy, false);
+      e.preventDefault();
+    });
+    const endDrag = () => {
+      if (!drag) return;
+      drag = null;
+      if (moved) setFabPos(parseFloat(fab.style.left) || 0, parseFloat(fab.style.top) || 0, true);
+    };
+    fab.addEventListener('pointerup', endDrag);
+    fab.addEventListener('pointercancel', endDrag);
+    fab.addEventListener('click', (e) => {
+      if (moved) { moved = false; e.preventDefault(); return; } // it was a drag, not a tap
+      panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+      placePanel();
+      render();
+    });
+
+    root = el('div', { id: 'ttr-root' }, [panel, fab]);
+    document.body.append(banners, root);
+
+    // Start position: saved one or bottom right; keep it on screen on resize (keyboard, rotation)
+    const startPos = () => load(KEY_POS, null) || { x: window.innerWidth - FAB - 8, y: window.innerHeight - FAB - 70 };
+    setFabPos(startPos().x, startPos().y, false);
+    if (!resizeBound) { resizeBound = true; window.addEventListener('resize', () => setFabPos(startPos().x, startPos().y, false)); }
+  }
+
+  // Rebuild the UI after a language change (panel stays open, position is kept)
+  function rebuildUI() {
+    const open = panel && panel.style.display === 'block';
+    if (root) root.remove();
+    buildUI();
+    if (open) { panel.style.display = 'block'; placePanel(); }
+    render();
+  }
+
+  // ---------- Position of button and panel ----------
+  const KEY_POS = 'ttr_pos_v1';
+  const FAB = 40;
+
+  function setFabPos(x, y, persist) {
+    const cx = Math.max(0, Math.min(window.innerWidth - FAB, x));
+    const cy = Math.max(0, Math.min(window.innerHeight - FAB, y));
+    fab.style.left = cx + 'px'; fab.style.top = cy + 'px';
+    fab.style.right = 'auto'; fab.style.bottom = 'auto';
+    if (persist) save(KEY_POS, { x: cx, y: cy });
+    placePanel();
+  }
+
+  // Panel opens above (button in the lower half) or below the button, aligned left/right
+  function placePanel() {
+    if (!panel || panel.style.display !== 'block') return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const fx = parseFloat(fab.style.left) || 0;
+    const fy = parseFloat(fab.style.top) || 0;
+    const w = Math.min(270, vw * 0.9);
+    const left = fx + FAB / 2 < vw / 2 ? fx : fx + FAB - w;
+    panel.style.left = Math.max(8, Math.min(vw - w - 8, left)) + 'px';
+    panel.style.right = 'auto';
+    if (fy > vh / 2) {
+      panel.style.top = 'auto';
+      panel.style.bottom = (vh - fy + 6) + 'px';
+      panel.style.maxHeight = Math.max(120, fy - 14) + 'px';
+    } else {
+      panel.style.bottom = 'auto';
+      panel.style.top = (fy + FAB + 6) + 'px';
+      panel.style.maxHeight = Math.max(120, vh - fy - FAB - 14) + 'px';
+    }
+  }
+
+  function render() {
+    if (!list) return;
+    const now = Date.now();
+    const ids = Object.keys(timers);
+    const warnMs = cfg.warnMin * 60000;
+    let alerts = 0;
+
+    if (panel.style.display === 'block') {
+      apiStatusEl.textContent = T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
+      list.textContent = '';
+      if (!ids.length) list.append(el('div', { textContent: T('noTimers') }));
+      ids.sort((a, b) => timers[a].expiresAt - timers[b].expiresAt).forEach((id) => {
+        const t = timers[id];
+        const rem = t.expiresAt - now;
+        const cls = (rem <= 0 ? 'exp' : rem <= warnMs ? 'warn' : '') + (isGhost(t.title) ? ' gt' : '');
+        const del = el('button', { textContent: '\u2715', title: T('remove') });
+        del.addEventListener('click', () => { delete timers[id]; saveTimers(); render(); });
+        const name = t.label + (t.src === 'page' ? ' \u2713' : '');
+        const mainCol = el('div', { className: 'ttr-main' }, [el('div', { textContent: name })]);
+        if (t.title) mainCol.append(el('div', { className: 'ttr-sub', textContent: (isGhost(t.title) ? '\uD83D\uDC7B ' : '') + t.title }));
+        list.append(el('div', { className: 'ttr-row ' + cls }, [
+          mainCol,
+          el('span', { className: 'ttr-time', textContent: rem <= 0 ? T('expired') : fmt(rem) }),
+          del
+        ]));
+      });
+    }
+
+    ids.forEach((id) => { const r = timers[id].expiresAt - now; if (r <= warnMs && r > -3600000) alerts++; });
+    badge.style.display = alerts ? 'block' : 'none';
+    badge.textContent = alerts;
+  }
+
+  // ---------- Alert ----------
+  function beep() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      [0, 0.25, 0.5].forEach((d) => {
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.frequency.value = 880; g.gain.value = 0.15;
+        o.connect(g); g.connect(ctx.destination);
+        o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + 0.18);
+      });
+    } catch (e) { /* autoplay may be blocked */ }
+  }
+
+  function showBanner(t) {
+    if (document.getElementById('ttr-b-' + t.id)) return;
+    const link = /^\d+$/.test(t.id)
+      ? el('a', { href: 'https://www.torn.com/trade.php#step=view&ID=' + t.id, textContent: T('openTrade') })
+      : el('span');
+    const msg = el('span');
+    msg.id = 'ttr-msg-' + t.id;
+    const ok = el('button', { textContent: 'OK' });
+    const box = el('div', { className: 'ttr-banner' + (isGhost(t.title) ? ' gt' : ''), id: 'ttr-b-' + t.id }, [
+      el('div', {}, [msg, document.createElement('br'), link]), ok
+    ]);
+    ok.addEventListener('click', () => box.remove());
+    banners.append(box);
+  }
+
+  function fireAlert(t) {
+    showBanner(t);
+    if (cfg.sound) beep();
+    if (cfg.vibrate && navigator.vibrate) { try { navigator.vibrate([300, 150, 300]); } catch (e) { /* ignore */ } }
+    if (cfg.notify && 'Notification' in window && Notification.permission === 'granted') {
+      try { new Notification('Torn Trade', { body: T('notifBody', t.label) }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function updateBannerText() {
+    const now = Date.now();
+    Object.keys(timers).forEach((id) => {
+      const m = document.getElementById('ttr-msg-' + id);
+      if (!m) return;
+      const rem = timers[id].expiresAt - now;
+      const nm = timers[id].label + (timers[id].title ? ' (' + timers[id].title + ')' : '');
+      m.textContent = rem > 0
+        ? '\u26A0\uFE0F ' + T('bannerSoon', nm, fmt(rem))
+        : '\u26D4 ' + T('bannerGone', nm);
+    });
+  }
+
+  // ---------- Main loop ----------
+  function tick() {
+    // Pick up changes from other tabs
+    timers = load(KEY_TIMERS, timers);
+    cfg = Object.assign({}, cfg, load(KEY_CFG, {}));
+
+    const id = currentTradeId();
+    if (id) syncFromPage(id);
+    else if (/trade\.php/i.test(location.pathname)) scanTradeList();
+
+    const now = Date.now();
+    const warnMs = cfg.warnMin * 60000;
+    let changed = false;
+
+    Object.keys(timers).forEach((k) => {
+      const t = timers[k];
+      const rem = t.expiresAt - now;
+      if (rem <= -3600000) { delete timers[k]; changed = true; return; } // clean up 1 h after expiry
+      if (rem <= warnMs && !t.warned) { t.warned = true; changed = true; fireAlert(t); }
+    });
+
+    if (changed) saveTimers();
+    updateBannerText();
+    render();
+  }
+
+  function init() {
+    if (!document.body) return setTimeout(init, 300);
+    buildUI();
+    tick();
+    setInterval(tick, 1000);
+    window.addEventListener('hashchange', tick);
+  }
+
+  init();
+})();
