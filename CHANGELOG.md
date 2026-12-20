@@ -4,9 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [1.8.2] - 2026-12-20
 
-### Changed
-- @updateURL added
-- @downloadURL added
+### Added
+- `@updateURL` / `@downloadURL` in the script header, so Tampermonkey can update the script automatically from this repository.
+- English Torn PDA screenshots in the README.
 
 ## [1.8.1] - 2026-12-20
 
