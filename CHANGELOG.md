@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.8.2] - 2026-12-20
+
+### Changed
+- @updateURL added
+- @downloadURL added
+
 ## [1.8.1] - 2026-12-20
 
 ### Changed
