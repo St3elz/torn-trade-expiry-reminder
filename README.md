@@ -42,10 +42,9 @@ Left image: (1) highlighted timers, purple = Ghost Trade, green = money received
 
 <p align="center">
   <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button">
-  <img src="screenshots/version-check-failed.png" width="300" alt="Version line after a failed check">
 </p>
 
-*(1) The version line at the bottom of the panel with the **Check for updates** button. Right: the message shown when the check could not reach GitHub (a link to the repository appears then). Screenshots show the German interface. Player names are partly obscured.*
+*(1) The version line at the bottom of the panel. In **Torn PDA** it has a **Check for updates** button; the version turns orange with a link when a newer version exists. In desktop Tampermonkey the button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. Screenshot shows the German interface. Player names are partly obscured.*
 
 ## Features
 

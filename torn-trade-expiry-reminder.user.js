@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.13.1
+// @version      1.13.2
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -169,7 +169,7 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.13.1';         // keep identical to @version in the header
+  const VERSION = '1.13.2';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
@@ -729,6 +729,9 @@
   let verInfo = load(KEY_VER, {});
   let verBusy = false;
   let verMsg = null; // result of a manual check: { k: 'verChecking' | 'verUpToDate' | 'verFailed', at }
+  // The manual button only exists where a check can work: Torn PDA (own HTTP handler) or a userscript manager with GM_xmlhttpRequest.
+  // Desktop Tampermonkey (@grant none) is blocked by torn.com's CSP and updates itself via @updateURL.
+  const canManualCheck = () => !!(window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') || typeof GM_xmlhttpRequest === 'function' || !!(window.GM && window.GM.xmlHttpRequest);
   async function checkVersion(force) {
     const now = Date.now();
     verInfo = load(KEY_VER, verInfo);
@@ -1083,14 +1086,17 @@
       // Rebuild the version line only when its content changes (a rebuild every second would swallow clicks on the button)
       const latest = verInfo.latest, upd = !!latest && isNewer(latest, VERSION);
       const msgK = verMsg && (verMsg.k === 'verChecking' || now - verMsg.at < 30000) ? (verMsg.k === 'verUpToDate' && upd ? '' : verMsg.k) : '';
-      const vkey = [VERSION, latest, upd, msgK, cfg.lang].join('|');
+      const vkey = [VERSION, latest, upd, msgK, cfg.lang, canManualCheck()].join('|');
       if (verEl.dataset.k !== vkey) {
         verEl.dataset.k = vkey;
         verEl.className = 'ttr-ver' + (upd ? ' new' : '');
         verEl.textContent = '';
-        const btn = el('button', { type: 'button', textContent: '\u21BB ' + T('verCheck') });
-        btn.addEventListener('click', () => { checkVersion(true); });
-        verEl.append(T('version') + ' ', el('span', { className: 'cur', textContent: VERSION }), btn);
+        verEl.append(T('version') + ' ', el('span', { className: 'cur', textContent: VERSION }));
+        if (canManualCheck()) {
+          const btn = el('button', { type: 'button', textContent: '\u21BB ' + T('verCheck') });
+          btn.addEventListener('click', () => { checkVersion(true); });
+          verEl.append(btn);
+        }
         if (msgK) verEl.append(el('span', { className: 'msg', textContent: T(msgK) }));
         if (msgK === 'verFailed') verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: 'GitHub \u2197' })]));
         if (upd) verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: T('updateAvail', latest) })]));

@@ -2,6 +2,9 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.13.2]
+- The "Check for updates" button is now shown only in Torn PDA. On desktop Tampermonkey it is hidden, because torn.com blocks the request; Tampermonkey's own update check (`@updateURL`) is used there.
+
 ## [1.13.1]
 - Fixed: the version check failed when torn.com blocks requests to GitHub. It now tries several ways (normal request, Torn PDA's own HTTP handler, GM_xmlhttpRequest if available).
 - When the check still fails, a GitHub link is shown and the diagnostics state the reason.
