@@ -22,6 +22,12 @@ Never lose a trade to the 6-hour timer again.
 
 *Ghost Trade (purple), money received (green) and money sent (orange), plus the Highlighting section where every colour can be changed. Desktop browser with Tampermonkey. Player names are partly obscured.*
 
+<p align="center">
+  <img src="screenshots/read-money-auto.png" width="300" alt="Timer list with money highlights and the Highlighting section with the option Read money automatically">
+</p>
+
+*With **Read money automatically** switched on, the money status of every trade in the overview is read without opening the trades. Desktop browser with Tampermonkey. Player names are partly obscured.*
+
 ## Features
 
 - Reads your **Current Trades** on the Trade page: partner name, remaining time (`Expires in` / `Exp:`) and the trade description.
