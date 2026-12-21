@@ -41,10 +41,11 @@ Left image: (1) highlighted timers, purple = Ghost Trade, green = money received
 ### Version check
 
 <p align="center">
-  <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button">
+  <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button in Torn PDA">
+  <img src="screenshots/version-check-update.png" width="300" alt="Version highlighted in orange with a link to the new version">
 </p>
 
-*(1) The version line at the bottom of the panel. In **Torn PDA** it has a **Check for updates** button; the version turns orange with a link when a newer version exists. In desktop Tampermonkey the button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. Screenshot shows the German interface. Player names are partly obscured.*
+*(1) The version line at the bottom of the panel (Torn PDA, German interface). Left: installed version with the **Check for updates** button. Right: a newer version exists, so the installed version turns orange and a link to the release appears. In desktop Tampermonkey the button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. Player names are partly obscured.*
 
 ## Features
 
