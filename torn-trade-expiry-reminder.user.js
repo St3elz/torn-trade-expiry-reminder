@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.9.4
+// @version      1.11.1
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -32,6 +32,7 @@
     hlOpen: false,       // "Highlighting" section expanded?
     hlMoneyIn: false,    // highlight trades where money was received
     hlMoneyOut: false,   // highlight trades where money was sent
+    autoFetch: true,     // read the money of listed trades in the background (same request the trade page makes)
     colGhost: '#ab47bc', // Ghost Trade / GT
     colIn: '#43a047',    // money received
     colOut: '#fb8c00',   // money sent
@@ -69,7 +70,7 @@
       addTimer: 'Timer hinzufügen', name: 'Name', minutes: 'Minuten', defaultName: 'Trade',
       bannerSoon: '{0} läuft in {1} ab!', bannerGone: '{0} ist abgelaufen!', openTrade: 'Trade öffnen',
       notifBody: '{0} läuft bald ab!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}',
-      highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
+      autoFetch: 'Geld automatisch lesen', highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warnung', colExp: 'Abgelaufen', colBanner: 'Banner', resetColors: 'Farben zurücksetzen'
     },
     en: {
@@ -84,7 +85,7 @@
       addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
       notifBody: '{0} is about to expire!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
-      highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
+      autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours'
     }
   };
@@ -313,19 +314,25 @@
     const m = ((document.body && document.body.innerText) || '').match(/^\s*Name:\s*(\S.{0,30})$/m);
     return m ? m[1].trim() : '';
   }
-  function parseTradeMoney(partner) {
-    const text = ((document.querySelector('#trade-container') || {}).innerText || '');
-    const lines = text.split('\n').map((x) => x.trim()).filter(Boolean);
+  function parseTradeMoney(partner, srcLines) {
+    const text = srcLines ? '' : ((document.querySelector('#trade-container') || {}).innerText || '');
+    const lines = srcLines || text.split('\n').map((x) => x.trim()).filter(Boolean);
     const me = ownName().toLowerCase();
     const other = (partner || '').toLowerCase();
     const num = (v) => parseInt(String(v).replace(/\D/g, ''), 10) || 0;
 
-    // 1) Money of both sides: "<name> / Hide item values / $34,211,642 in trade" or "No money in trade"
+    // 1) Money of both sides: "<name> ... $34,211,642 in trade" or "No money in trade". The owner is the nearest
+    //    preceding line that is your name or the partner's name (other userscripts may add lines in between).
     const sides = [];
     lines.forEach((l, i) => {
-      if (!/^(hide|show) item values$/i.test(l) || i === 0) return;
-      const m = (lines[i + 1] || '').match(/^\$([\d.,]+)\s+in trade/i);
-      if (m || /^no money in trade/i.test(lines[i + 1] || '')) sides.push({ name: lines[i - 1].toLowerCase(), amt: m ? num(m[1]) : 0 });
+      const m = l.match(/^\$([\d.,]+)\s+in trade/i);
+      if (!m && !/^no money in trade/i.test(l)) return;
+      let name = '';
+      for (let k = i - 1; k >= Math.max(0, i - 6); k--) {
+        const c = lines[k].toLowerCase();
+        if ((me && c === me) || (other && c === other)) { name = c; break; }
+      }
+      sides.push({ name, amt: m ? num(m[1]) : 0 });
     });
     if (sides.length >= 2) {
       let mine = sides.find((x) => me && x.name === me);
@@ -342,17 +349,20 @@
       else if (other && sides[0].name === other) part = { in: true, out: false, inAmt: sides[0].amt, outAmt: 0 };
     }
 
-    // 2) Fallback: trade log "X added $N to the trade ..." / "X removed $N from the trade ..."
-    const re = /^(.+?)\s+(added|removed)\s+\$([\d.,]+)\s+(?:to|from)\s+the\s+trade/i;
-    let out = 0, inc = 0, found = false;
-    lines.forEach((line) => {
-      const m = line.match(re);
-      if (!m) return;
+    // 2) Fallback: trade log "X added $N to the trade ..." / "X removed $N from the trade ..." (lines joined, names may be split off)
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const names = [me, other].filter(Boolean).map(esc);
+    const joined = lines.join(' ');
+    const re = names.length
+      ? new RegExp('(' + names.join('|') + ')\\s+(added|removed)\\s+\\$([\\d.,]+)\\s+(?:to|from)\\s+the\\s+trade', 'gi')
+      : /([^\s]+)\s+(added|removed)\s+\$([\d.,]+)\s+(?:to|from)\s+the\s+trade/gi;
+    let out = 0, inc = 0, found = false, m;
+    while ((m = re.exec(joined)) !== null) {
       found = true;
       const amt = num(m[3]) * (/^added$/i.test(m[2]) ? 1 : -1);
       const actor = m[1].trim().toLowerCase();
       if (me ? actor === me : actor !== other) out += amt; else inc += amt;
-    });
+    }
     const log = found ? { in: inc > 0, out: out > 0, inAmt: inc, outAmt: out } : null;
     if (part && log) return { in: part.in || log.in, out: part.out || log.out, inAmt: Math.max(part.inAmt, log.inAmt), outAmt: Math.max(part.outAmt, log.outAmt) };
     return part || log;
@@ -411,6 +421,12 @@
     out.push('--- Money detection (open trade) ---');
     const pm = parseTradeMoney('');
     out.push('Own name: "' + ownName() + '" | ' + (pm ? 'received=' + pm.inAmt + ' sent=' + pm.outAmt : 'no money lines found'));
+    out.push('--- Trade requests made by the page (open a trade first) ---');
+    netLog.forEach((l) => out.push(l));
+    out.push('--- Read money automatically: ' + (cfg.autoFetch ? 'on' : 'off') + ' ---');
+    Object.keys(fetchState).forEach((k) => { const i = fetchState[k]; out.push('#' + k + ': status=' + i.status + ' raw=' + i.raw + ' lines=' + i.lines + ' inTrade=' + i.hasInTrade + ' added=' + i.hasAdded + ' -> ' + i.result); });
+    const smp = Object.keys(fetchState).map((k) => fetchState[k]).filter((i) => i.sample).sort((a, b) => a.lines - b.lines)[0];
+    if (smp) { out.push('--- Sample of one response (first lines) ---'); out.push(smp.sample); }
     out.push('--- Text of the trade area ---');
     out.push(((document.querySelector('#trade-container') || {}).innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40).join('\n'));
     out.push('--- Text (start) ---');
@@ -530,6 +546,7 @@
       if (t.miss >= 2) delete timers[k];
     });
     if (changed) saveTimers();
+    autoFetchMoney(rows.map(rowTradeId).filter(Boolean));
   }
 
   // Money flags from the open trade; stored on the timer of this trade (kept when you return to the overview)
@@ -542,13 +559,127 @@
     let mon = null;
     try { mon = parseTradeMoney(t && t.label); } catch (e) { /* ignore */ }
     if (!mon) return; // money lines not loaded (yet): keep the old status
+    setMoney(id, mon);
+  }
+
+  function setMoney(id, mon) {
     money = load(KEY_MONEY, money);
     const old = money[id] || {};
     if (!!old.in !== mon.in || !!old.out !== mon.out) {
-      money[id] = { in: mon.in, out: mon.out, ts: now };
+      money[id] = { in: mon.in, out: mon.out, ts: Date.now() };
       save(KEY_MONEY, money);
     }
   }
+
+  // Reads the money of a listed trade in the background with the same request the trade page makes itself
+  // (POST trade.php?rfcv=...  body: step=view&ID=<id>&ajax). Needs Torn's request token; without it nothing is sent.
+  const fetchState = {}; // tradeId -> { at, status, lines, result }
+  let fetching = false;
+  const rfcToken = () => {
+    try { if (typeof window.getRFC === 'function') { const v = window.getRFC(); if (v) return v; } } catch (e) { /* ignore */ }
+    const m = (document.cookie || '').match(/(?:^|;\s*)rfc_v=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+  };
+  const textLines = (raw) => {
+    let html = String(raw);
+    try { // the answer may be JSON with HTML inside
+      const j = JSON.parse(html);
+      const parts = [];
+      const walk = (v) => { if (typeof v === 'string') parts.push(v); else if (v && typeof v === 'object') Object.keys(v).forEach((k) => walk(v[k])); };
+      walk(j); html = parts.join('\n');
+    } catch (e) { /* plain HTML */ }
+    const tx = document.createElement('textarea');
+    return html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, '\n')
+      .split('\n').map((x) => { tx.innerHTML = x; return tx.value.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+  };
+  async function autoFetchMoney(ids) {
+    if (!cfg.autoFetch || fetching || !/trade\.php/i.test(location.pathname)) return;
+    const now = Date.now();
+    const id = ids.find((i) => !fetchState[i] || now - fetchState[i].at > 120000);
+    if (!id) return;
+    const doFetch = rawFetch || (typeof window.fetch === 'function' ? window.fetch.bind(window) : null);
+    const rfc = rfcToken();
+    const info = fetchState[id] = { at: now };
+    if (!doFetch || !rfc) { info.result = 'no request token / fetch available'; return; }
+    fetching = true;
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const to = setTimeout(() => { if (ctl) ctl.abort(); }, 10000);
+    try {
+      const r = await doFetch('/trade.php?rfcv=' + encodeURIComponent(rfc), {
+        method: 'POST', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+        body: 'step=view&ID=' + encodeURIComponent(id) + '&ajax'
+      });
+      info.status = r.status;
+      const raw = await r.text();
+      info.raw = raw.length; info.hasInTrade = /in trade/i.test(raw); info.hasAdded = /added\s*\$/i.test(raw);
+      const lines = textLines(raw);
+      info.lines = lines.length;
+      info.sample = lines.slice(0, 45).map((x) => x.slice(0, 70)).join(' | ');
+      const t = timers[id];
+      const mon = parseTradeMoney(t && t.label, lines);
+      info.result = mon ? 'received=' + mon.inAmt + ' sent=' + mon.outAmt : 'no money lines in response';
+      if (mon) setMoney(id, mon);
+    } catch (e) {
+      info.result = 'error: ' + (e && e.name ? e.name : e);
+    } finally { clearTimeout(to); fetching = false; }
+  }
+
+  // Network log (for diagnostics): trade-related requests the Torn page itself makes (URL, method, parameter names and
+  // the structure of the response, no tokens and no personal data). Helps to find where the money data comes from.
+  const netLog = [];
+  let rawFetch = null; // unwrapped fetch (own requests are not logged)
+  const NET_KEEP = /^(step|id|tradeid|action|sid)$/i;
+  function netSummary(text) {
+    try {
+      const j = JSON.parse(text);
+      if (j && typeof j === 'object') {
+        const k = (o) => Object.keys(o).slice(0, 14).join(',');
+        return 'JSON keys: ' + k(j) + (j.data && typeof j.data === 'object' ? ' | data keys: ' + k(j.data) : '');
+      }
+    } catch (e) { /* not JSON */ }
+    return 'text, ' + String(text).length + ' chars';
+  }
+  function logNet(method, url, body, text) {
+    const u = String(url).replace(/([?&](?:rfcv|token|key|api[_-]?key)=)[^&#]*/gi, '$1...');
+    const b = String(body || '').split('&').filter(Boolean).slice(0, 12)
+      .map((p) => { const [n, v] = p.split('='); return NET_KEEP.test(n) ? n + '=' + v : n; }).join('&');
+    netLog.push(method + ' ' + u.slice(0, 120) + (b ? ' body: ' + b.slice(0, 120) : '') + ' -> ' + netSummary(text));
+    if (netLog.length > 12) netLog.shift();
+  }
+  try {
+    const origFetch = window.fetch;
+    if (origFetch) {
+      rawFetch = origFetch.bind(window);
+      window.fetch = function (input, init) {
+        const p = origFetch.apply(this, arguments);
+        try {
+          const url = typeof input === 'string' ? input : ((input && input.url) || '');
+          const body = init && typeof init.body === 'string' ? init.body : '';
+          if (/trade/i.test(url) || /trade/i.test(body)) {
+            const method = (init && init.method) || (input && input.method) || 'GET';
+            p.then((r) => r.clone().text().then((tx) => logNet(method, url, body, tx)).catch(() => {})).catch(() => {});
+          }
+        } catch (e) { /* never break the page */ }
+        return p;
+      };
+    }
+    const XO = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
+    if (XO) {
+      const open = XO.open, send = XO.send;
+      XO.open = function (m, u) { this.__ttr = { m, u }; return open.apply(this, arguments); };
+      XO.send = function (body) {
+        try {
+          const meta = this.__ttr;
+          const b = typeof body === 'string' ? body : '';
+          if (meta && (/trade/i.test(meta.u) || /trade/i.test(b))) {
+            this.addEventListener('load', () => { try { logNet(meta.m, meta.u, b, this.responseText || ''); } catch (e) { /* ignore */ } });
+          }
+        } catch (e) { /* never break the page */ }
+        return send.apply(this, arguments);
+      };
+    }
+  } catch (e) { /* ignore */ }
 
   let lastParse = 0;
   const viewSkip = new Set(); // single views already covered by a list timer
@@ -739,6 +870,7 @@
         el('label', {}, [T('colGhost'), colInput('colGhost')]),
         el('label', {}, [T('moneyIn'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyIn'), colInput('colIn')])]),
         el('label', {}, [T('moneyOut'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyOut'), colInput('colOut')])]),
+        el('label', {}, [T('autoFetch'), chk('autoFetch')]),
         el('label', {}, [T('colWarn'), colInput('colWarn')]),
         el('label', {}, [T('colExp'), colInput('colExp')]),
         el('label', {}, [T('colBanner'), colInput('colBanner')]),

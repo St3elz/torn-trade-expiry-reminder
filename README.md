@@ -29,6 +29,7 @@ Never lose a trade to the 6-hour timer again.
 - Warning banner on every Torn page, plus sound, vibration and a browser notification (if your browser allows it).
 - **Ghost Trade highlighting:** if the trade description contains `Ghost Trade` or `GT` (any capitalization, as a separate word), the timer is shown in purple with a ghost icon.
 - **Money highlighting (optional):** when you open a trade, the script reads the money shown for both sides ("$N in trade"). If your partner has put in money, the trade is highlighted in green (💰); if you have put in money, in orange (💸). Both can be switched on separately under **Highlighting**. The status is saved when you open the trade, so it is shown in the timer list afterwards.
+- **Automatic money reading:** while the Trade overview is open, the script reads the money of each listed trade in the background, so you do not have to open every trade. It sends the same request the trade page sends itself (one trade at a time, at most once every 2 minutes per trade). Can be switched off under **Highlighting**.
 - **All highlight colours are configurable** (Ghost Trade, money received, money sent, warning, expired, banner), with a reset button.
 - **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
 - Floating hourglass button that you can **drag anywhere**, so it does not cover the chat send button. The position is saved.

@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.11.1] - 2026-12-21
+
+### Fixed
+- Money detection no longer relies on lines added by other userscripts (such as "Hide item values"). The owner of a money line is now found from the nearest line with your or the partner's name, and the trade log is matched even when the name is split off by markup.
+
+### Added
+- Diagnostics show, for the automatic reading, the response size, whether money markers were found and a short sample of one response.
+
+## [1.11.0] - 2026-12-21
+
+### Added
+- **Automatic money reading:** on the Trade overview the script reads the money of each listed trade in the background, using the same request the trade page makes itself (`step=view&ID=...`). Trades no longer have to be opened one by one. Switchable under Highlighting; the diagnostics show the result of each request.
+
+## [1.10.1] - 2026-12-21
+
+### Added
+- Diagnostics list the trade-related requests the Torn page itself makes (URL, parameter names and the structure of the response; no tokens or personal data). This is used to find where the money data of a trade comes from.
+
 ## [1.9.4] - 2026-12-21
 
 ### Changed
