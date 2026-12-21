@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## Documentation - 2026-12-21
+- Screenshots in the README now have numbered frames that mark the area each picture is about, with a legend.
+
+## [1.13.0] - 2026-12-21
+
+### Added
+- A "Check for updates" button next to the version number starts the version check manually and shows "Up to date" or "Check failed".
+
+### Changed
+- In the single trade view the partner name is now also read from the trade page itself (the name after "For"), independent of the sidebar or the API.
+
 ## [1.12.1] - 2026-12-21
 
 ### Changed

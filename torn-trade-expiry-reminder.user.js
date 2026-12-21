@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.12.1
+// @version      1.13.0
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -71,7 +71,7 @@
       addTimer: 'Timer hinzufügen', name: 'Name', minutes: 'Minuten', defaultName: 'Trade',
       bannerSoon: '{0} läuft in {1} ab!', bannerGone: '{0} ist abgelaufen!', openTrade: 'Trade öffnen',
       notifBody: '{0} läuft bald ab!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}',
-      version: 'Version', updateAvail: 'Neue Version verfügbar: {0}', autoFetch: 'Geld automatisch lesen', highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
+      version: 'Version', verCheck: 'Nach Update suchen', verChecking: 'Prüfe …', verUpToDate: 'Aktuell', verFailed: 'Prüfung fehlgeschlagen', updateAvail: 'Neue Version verfügbar: {0}', autoFetch: 'Geld automatisch lesen', highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warnung', colExp: 'Abgelaufen', colBanner: 'Banner', resetColors: 'Farben zurücksetzen'
     },
     en: {
@@ -86,7 +86,7 @@
       addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
       notifBody: '{0} is about to expire!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
-      version: 'Version', updateAvail: 'New version available: {0}', autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
+      version: 'Version', verCheck: 'Check for updates', verChecking: 'Checking ...', verUpToDate: 'Up to date', verFailed: 'Check failed', updateAvail: 'New version available: {0}', autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours'
     }
   };
@@ -169,7 +169,7 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.12.1';         // keep identical to @version in the header
+  const VERSION = '1.13.0';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
@@ -263,6 +263,21 @@
     return { own, found };
   }
 
+  // Single trade view: the partner is the name after "For" in the trade area (your own side comes first).
+  function partnerFromTradePage() {
+    const box = document.querySelector('#trade-container');
+    if (!box) return null;
+    const lines = (box.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const fi = lines.findIndex((l) => /^for$/i.test(l));
+    const name = fi >= 0 ? lines[fi + 1] : '';
+    if (!name || name.length > 30 || /\s/.test(name)) return null;
+    let xid = null;
+    box.querySelectorAll('a[href*="XID="]').forEach((a) => {
+      if (!xid && (a.textContent || '').trim().toLowerCase() === name.toLowerCase()) xid = xidOf(a);
+    });
+    return { name, xid };
+  }
+
   const inflight = {};
   async function resolvePartner(tradeId) {
     if (inflight[tradeId]) return;
@@ -271,23 +286,31 @@
       const { own, found } = collectProfileLinks();
       try { const o = await ownId(); if (o) own.add(o); } catch (e) { /* without a key, detection continues via the sidebar */ }
 
-      const others = [...found.keys()].filter((x) => !own.has(x));
-      let xid = null;
-      if (others.length === 1) xid = others[0];
-      else if (others.length > 1 && own.size) xid = others[0];
-      if (!xid) return; // ambiguous -> better to show "Trade #ID" than a wrong name
+      let xid = null, pageName = null;
+      let tp = null;
+      try { tp = partnerFromTradePage(); } catch (e) { /* ignore */ }
+      if (tp) { xid = tp.xid; pageName = tp.name; }
+      if (!xid && !pageName) {
+        const others = [...found.keys()].filter((x) => !own.has(x));
+        if (others.length === 1) xid = others[0];
+        else if (others.length > 1 && own.size) xid = others[0];
+        if (!xid) return; // ambiguous -> better to show "Trade #ID" than a wrong name
+      }
 
       let name = null;
-      try { name = await nameForId(xid); } catch (e) { /* fallback: name from the link */ }
-      const label = name || found.get(xid) || T('playerFallback', xid);
+      if (xid) { try { name = await nameForId(xid); } catch (e) { /* fallback: name from the page */ } }
+      const label = name || pageName || found.get(xid) || T('playerFallback', xid);
 
       timers = load(KEY_TIMERS, timers);
       const t = timers[tradeId];
       if (!t) return;
-      const dup = Object.keys(timers).find((k) => k !== tradeId && timers[k].fromList && timers[k].partnerId === xid);
+      const dup = Object.keys(timers).find((k) => k !== tradeId && timers[k].fromList &&
+        ((xid && timers[k].partnerId === xid) || (!xid && String(timers[k].label).toLowerCase() === label.toLowerCase())));
       if (dup && !t.fromList) { delete timers[tradeId]; viewSkip.add(tradeId); saveTimers(); return; }
-      if (t.partnerId !== xid || t.label !== label || t.nameFinal !== !!name) {
-        t.partnerId = xid; t.label = label; t.nameFinal = !!name;
+      const fin = !!name || !!pageName; // a name from the trade page ("For <name>") is exact
+      if ((xid && t.partnerId !== xid) || t.label !== label || t.nameFinal !== fin) {
+        if (xid) t.partnerId = xid;
+        t.label = label; t.nameFinal = fin;
         saveTimers();
       }
     } finally { inflight[tradeId] = false; }
@@ -434,6 +457,8 @@
     const rowsD = tradeRows();
     if (rowsD && rowsD.length) rowsD.slice(0, 2).forEach((r, i) => out.push('Row ' + (i + 1) + ': ' + clean(r)));
     else { const bx = document.querySelector('#trade-container'); out.push(bx ? clean(bx) : '(no #trade-container)'); }
+    let tpD = null; try { tpD = partnerFromTradePage(); } catch (e) { /* ignore */ }
+    out.push('Partner from trade page: ' + (tpD ? tpD.name + (tpD.xid ? ' [' + tpD.xid + ']' : '') : '-'));
     out.push('Script version: ' + VERSION + ' | latest known: ' + (verInfo.latest || '-'));
     out.push('--- Money detection (open trade) ---');
     const pm = parseTradeMoney('');
@@ -703,19 +728,24 @@
   const isNewer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
   let verInfo = load(KEY_VER, {});
   let verBusy = false;
-  async function checkVersion() {
+  let verMsg = null; // result of a manual check: { k: 'verChecking' | 'verUpToDate' | 'verFailed', at }
+  async function checkVersion(force) {
     const now = Date.now();
     verInfo = load(KEY_VER, verInfo);
-    if (verBusy || now - (verInfo.at || 0) < (verInfo.latest ? 6 : 1) * 3600000) return;
+    if (verBusy || (!force && now - (verInfo.at || 0) < (verInfo.latest ? 6 : 1) * 3600000)) return;
     verBusy = true;
+    if (force) verMsg = { k: 'verChecking', at: now };
+    let ok = false;
     try {
       const doFetch = rawFetch || (typeof window.fetch === 'function' ? window.fetch.bind(window) : null);
-      if (!doFetch) return;
-      const r = await doFetch(VERSION_URL + '?t=' + Math.floor(now / 600000), { cache: 'no-store' });
+      if (!doFetch) throw new Error('no fetch');
+      const r = await doFetch(VERSION_URL + '?t=' + (force ? now : Math.floor(now / 600000)), { cache: 'no-store' });
       const m = /@version\s+([0-9][0-9.]*)/.exec(await r.text());
       verInfo = m ? { at: now, latest: m[1] } : { at: now };
-    } catch (e) { verInfo = { at: now }; } // offline / blocked: try again in an hour
+      ok = !!m;
+    } catch (e) { verInfo = { at: now, latest: verInfo.latest }; } // offline / blocked: try again in an hour
     finally { verBusy = false; }
+    if (force) verMsg = { k: ok ? 'verUpToDate' : 'verFailed', at: Date.now() };
     save(KEY_VER, verInfo);
   }
 
@@ -782,7 +812,9 @@
     .ttr-ver{font-size:11px;color:#aaa;margin:8px 0 2px}
     .ttr-ver .cur{padding:1px 6px;border-radius:8px}
     .ttr-ver.new .cur{background:#ff9800;color:#000;font-weight:bold}
-    .ttr-ver a{color:#ffb74d;margin-left:6px}
+    .ttr-ver a{color:#ffb74d}
+    .ttr-ver button{margin-left:8px;font-size:11px;padding:1px 6px}
+    .ttr-ver .msg{margin-left:6px}
     .ttr-pair{display:flex;align-items:center;gap:8px}
     #ttr-diag{width:100%;box-sizing:border-box;height:90px;margin-top:4px;background:#1b1b1b;color:#eee;border:1px solid #555;font-size:10px}
     .ttr-hr{border:0;border-top:1px solid #444;margin:8px 0}
@@ -1022,11 +1054,20 @@
     let alerts = 0;
 
     if (panel.style.display === 'block') {
+      // Rebuild the version line only when its content changes (a rebuild every second would swallow clicks on the button)
       const latest = verInfo.latest, upd = !!latest && isNewer(latest, VERSION);
-      verEl.className = 'ttr-ver' + (upd ? ' new' : '');
-      verEl.textContent = '';
-      verEl.append(T('version') + ' ', el('span', { className: 'cur', textContent: VERSION }));
-      if (upd) verEl.append(el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: T('updateAvail', latest) }));
+      const msgK = verMsg && (verMsg.k === 'verChecking' || now - verMsg.at < 30000) ? (verMsg.k === 'verUpToDate' && upd ? '' : verMsg.k) : '';
+      const vkey = [VERSION, latest, upd, msgK, cfg.lang].join('|');
+      if (verEl.dataset.k !== vkey) {
+        verEl.dataset.k = vkey;
+        verEl.className = 'ttr-ver' + (upd ? ' new' : '');
+        verEl.textContent = '';
+        const btn = el('button', { type: 'button', textContent: '\u21BB ' + T('verCheck') });
+        btn.addEventListener('click', () => { checkVersion(true); });
+        verEl.append(T('version') + ' ', el('span', { className: 'cur', textContent: VERSION }), btn);
+        if (msgK) verEl.append(el('span', { className: 'msg', textContent: T(msgK) }));
+        if (upd) verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: T('updateAvail', latest) })]));
+      }
       apiStatusEl.textContent = T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
       list.textContent = '';
       if (!ids.length) list.append(el('div', { textContent: T('noTimers') }));

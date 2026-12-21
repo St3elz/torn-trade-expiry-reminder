@@ -13,6 +13,12 @@ Never lose a trade to the 6-hour timer again.
 
 *Left: the timer list. The Ghost Trade ("GT #3") is highlighted in purple and shows the trade description under the partner name. Right: the collapsible Settings and Manual timer sections. Screenshots are from Torn PDA (English interface). Player names are partly obscured.*
 
+1. Timer list: partner, time left and trade title
+2. Hourglass button (can be dragged anywhere)
+3. Collapsible sections Settings and Manual timer
+
+On the right image: (1) timer list, (2) Settings with language, trade duration, warning time, alerts and API key, (3) Manual timer.
+
 ### Highlighting
 
 <p align="center">
@@ -22,11 +28,15 @@ Never lose a trade to the 6-hour timer again.
 
 *Ghost Trade (purple), money received (green) and money sent (orange), plus the Highlighting section where every colour can be changed. Desktop browser with Tampermonkey. Player names are partly obscured.*
 
+Left image: (1) highlighted timers, purple = Ghost Trade, green = money received; (2) Highlighting section with the on/off switches and a colour picker for every highlight. Right image: (1) the three highlights, with orange = money sent; (2) the colour settings.
+
 <p align="center">
   <img src="screenshots/read-money-auto.png" width="300" alt="Timer list with money highlights and the Highlighting section with the option Read money automatically">
 </p>
 
 *With **Read money automatically** switched on, the money status of every trade in the overview is read without opening the trades. Desktop browser with Tampermonkey. Player names are partly obscured.*
+
+(1) Money status of all listed trades, read without opening them; (2) the option **Read money automatically**.
 
 ## Features
 
@@ -36,7 +46,7 @@ Never lose a trade to the 6-hour timer again.
 - **Ghost Trade highlighting:** if the trade description contains `Ghost Trade` or `GT` (any capitalization, as a separate word), the timer is shown in purple with a ghost icon.
 - **Money highlighting (optional):** when you open a trade, the script reads the money shown for both sides ("$N in trade"). If your partner has put in money, the trade is highlighted in green (💰); if you have put in money, in orange (💸). Both can be switched on separately under **Highlighting**. The status is saved when you open the trade, so it is shown in the timer list afterwards.
 - **Automatic money reading:** while the Trade overview is open, the script reads the money of each listed trade in the background, so you do not have to open every trade. It sends the same request the trade page sends itself (one trade at a time, at most once every 2 minutes per trade). Can be switched off under **Highlighting**.
-- **Version check:** the installed version is shown below the Manual timer section and highlighted when a newer version is available on GitHub (checked at most every 6 hours, no data is sent).
+- **Version check:** the installed version is shown below the Manual timer section and highlighted when a newer version is available on GitHub (checked at most every 6 hours, no data is sent). A **Check for updates** button next to it starts the check manually.
 - **All highlight colours are configurable** (Ghost Trade, money received, money sent, warning, expired, banner), with a reset button.
 - **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
 - Floating hourglass button that you can **drag anywhere**, so it does not cover the chat send button. The position is saved.
