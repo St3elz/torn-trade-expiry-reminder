@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.9.4] - 2026-12-21
+
+### Changed
+- The API key field is no longer a password field (it is masked with CSS instead), so password managers no longer offer to save the key as a password.
+
+## [1.9.3] - 2026-12-21
+
+### Fixed
+- The money status is now stored separately per trade ID, so it is no longer lost when the Trade page is reloaded (F5) or a timer is rebuilt.
+- A reload of the Trade page no longer deletes timers while the trade list is still loading.
+- Detection of your own side in the open trade works with the current Torn sidebar markup.
+
+### Added
+- Screenshots of the highlighting in the README.
+
+## [1.9.2] - 2026-12-21
+
+### Fixed
+- Money highlighting now reads the money line of each side of the open trade ("$N in trade" / "No money in trade") instead of the trade log, which does not always list the money. The trade log is only a fallback.
+
+## [1.9.1] - 2026-12-21
+
+### Changed
+- Money highlighting no longer depends on text added by other userscripts. The status is now read from the trade log of the open trade ("X added $N to the trade ...") and saved on the trade's timer.
+- Diagnostics show the detected own name and the money amounts of the open trade.
+
+## [1.9.0] - 2026-12-21
+
+### Added
+- Optional highlighting of trades with money received (green, 💰) and money sent (orange, 💸); each can be enabled separately.
+- New collapsible **Highlighting** section with colour pickers for Ghost Trade, money received, money sent, warning, expired and banner colours, plus a reset button.
+- Diagnostics now list the status text and the money detection result of each trade row.
+
+### Changed
+- The alert banner uses the colour of the trade's highlight.
+
 ## [1.8.2] - 2026-12-20
 
 ### Added

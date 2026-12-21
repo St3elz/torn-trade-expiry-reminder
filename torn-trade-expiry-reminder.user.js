@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.8.2
+// @version      1.9.4
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -18,6 +18,7 @@
   // ---------- Settings & storage ----------
   const KEY_CFG = 'ttr_cfg_v1';
   const KEY_TIMERS = 'ttr_timers_v1';
+  const KEY_MONEY = 'ttr_money_v1'; // money status per trade ID (kept separately, survives timer rebuilds / F5)
   const DEFAULTS = {
     durationMin: 360, // Maximum trade duration (6 h), used as a fallback if the countdown cannot be read
     warnMin: 10,     // Warn this many minutes BEFORE expiry
@@ -27,7 +28,16 @@
     apiKey: '',      // Torn API key (Tampermonkey only; Torn PDA supplies it automatically)
     lang: 'auto',        // 'auto' | 'de' | 'en'
     settingsOpen: false, // "Settings" section expanded?
-    manualOpen: false    // "Manual timer" section expanded?
+    manualOpen: false,   // "Manual timer" section expanded?
+    hlOpen: false,       // "Highlighting" section expanded?
+    hlMoneyIn: false,    // highlight trades where money was received
+    hlMoneyOut: false,   // highlight trades where money was sent
+    colGhost: '#ab47bc', // Ghost Trade / GT
+    colIn: '#43a047',    // money received
+    colOut: '#fb8c00',   // money sent
+    colWarn: '#ffb74d',  // timer is in the warning period
+    colExp: '#ef5350',   // timer expired
+    colBanner: '#b71c1c' // alert banner (no highlight)
   };
 
   const load = (key, fallback) => {
@@ -40,6 +50,7 @@
 
   let cfg = Object.assign({}, DEFAULTS, load(KEY_CFG, {}));
   let timers = load(KEY_TIMERS, {});
+  let money = load(KEY_MONEY, {}); // { tradeId: { in, out, ts } }
 
   const saveCfg = () => save(KEY_CFG, cfg);
   const saveTimers = () => save(KEY_TIMERS, timers);
@@ -57,7 +68,9 @@
       restart: 'Aktuellen Trade neu starten', noTradeOpen: 'Kein Trade geöffnet', diag: 'Diagnose kopieren',
       addTimer: 'Timer hinzufügen', name: 'Name', minutes: 'Minuten', defaultName: 'Trade',
       bannerSoon: '{0} läuft in {1} ab!', bannerGone: '{0} ist abgelaufen!', openTrade: 'Trade öffnen',
-      notifBody: '{0} läuft bald ab!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}'
+      notifBody: '{0} läuft bald ab!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}',
+      highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
+      colWarn: 'Warnung', colExp: 'Abgelaufen', colBanner: 'Banner', resetColors: 'Farben zurücksetzen'
     },
     en: {
       fabTitle: 'Trade reminder', activeTimers: 'Active trade timers', noTimers: 'No active timers.',
@@ -70,7 +83,9 @@
       restart: 'Restart current trade', noTradeOpen: 'No trade open', diag: 'Copy diagnostics',
       addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
-      notifBody: '{0} is about to expire!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}'
+      notifBody: '{0} is about to expire!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
+      highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
+      colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours'
     }
   };
   // "auto": German if the browser/app language is German, English otherwise
@@ -289,6 +304,88 @@
   // "Ghost Trade" or "GT" as a separate word, case-insensitive
   const isGhost = (title) => /(^|[^a-z0-9])(ghost\s*trade|gt)([^a-z0-9]|$)/i.test(title || '');
 
+  // Money in the open trade (single view). Primary source: the money line of each side ("$N in trade"). Fallback: trade log lines like
+  // "St3elz added $993,168 to the trade for a total of $86,095,412." (or "... removed $X from the trade ...").
+  // Money you added = "sent" (money goes out), money your partner added = "received" (money comes in).
+  function ownName() {
+    const a = document.querySelector('#sidebar a[class*="menuValue"][href*="XID="]');
+    if (a && a.textContent.trim()) return a.textContent.trim();
+    const m = ((document.body && document.body.innerText) || '').match(/^\s*Name:\s*(\S.{0,30})$/m);
+    return m ? m[1].trim() : '';
+  }
+  function parseTradeMoney(partner) {
+    const text = ((document.querySelector('#trade-container') || {}).innerText || '');
+    const lines = text.split('\n').map((x) => x.trim()).filter(Boolean);
+    const me = ownName().toLowerCase();
+    const other = (partner || '').toLowerCase();
+    const num = (v) => parseInt(String(v).replace(/\D/g, ''), 10) || 0;
+
+    // 1) Money of both sides: "<name> / Hide item values / $34,211,642 in trade" or "No money in trade"
+    const sides = [];
+    lines.forEach((l, i) => {
+      if (!/^(hide|show) item values$/i.test(l) || i === 0) return;
+      const m = (lines[i + 1] || '').match(/^\$([\d.,]+)\s+in trade/i);
+      if (m || /^no money in trade/i.test(lines[i + 1] || '')) sides.push({ name: lines[i - 1].toLowerCase(), amt: m ? num(m[1]) : 0 });
+    });
+    if (sides.length >= 2) {
+      let mine = sides.find((x) => me && x.name === me);
+      let theirs = other ? sides.find((x) => x !== mine && x.name === other) : null;
+      if (!mine) mine = theirs ? sides.find((x) => x !== theirs) : sides[0]; // your own side is shown first
+      if (!theirs) theirs = sides.find((x) => x !== mine);
+      return { in: theirs.amt > 0, out: mine.amt > 0, inAmt: theirs.amt, outAmt: mine.amt };
+    }
+
+    // Only one side shows a money line (e.g. the partner has not put anything in yet): use it for that side
+    let part = null;
+    if (sides.length === 1 && sides[0].amt > 0) {
+      if (me && sides[0].name === me) part = { in: false, out: true, inAmt: 0, outAmt: sides[0].amt };
+      else if (other && sides[0].name === other) part = { in: true, out: false, inAmt: sides[0].amt, outAmt: 0 };
+    }
+
+    // 2) Fallback: trade log "X added $N to the trade ..." / "X removed $N from the trade ..."
+    const re = /^(.+?)\s+(added|removed)\s+\$([\d.,]+)\s+(?:to|from)\s+the\s+trade/i;
+    let out = 0, inc = 0, found = false;
+    lines.forEach((line) => {
+      const m = line.match(re);
+      if (!m) return;
+      found = true;
+      const amt = num(m[3]) * (/^added$/i.test(m[2]) ? 1 : -1);
+      const actor = m[1].trim().toLowerCase();
+      if (me ? actor === me : actor !== other) out += amt; else inc += amt;
+    });
+    const log = found ? { in: inc > 0, out: out > 0, inAmt: inc, outAmt: out } : null;
+    if (part && log) return { in: part.in || log.in, out: part.out || log.out, inAmt: Math.max(part.inAmt, log.inAmt), outAmt: Math.max(part.outAmt, log.outAmt) };
+    return part || log;
+  }
+
+  // Highlight class of a timer: Ghost Trade first, then money received, then money sent (only if enabled)
+  function hlClass(t) {
+    if (isGhost(t.title)) return 'hl-gt';
+    const m = money[t.id] || {};
+    if (cfg.hlMoneyIn && m.in) return 'hl-in';
+    if (cfg.hlMoneyOut && m.out) return 'hl-out';
+    return '';
+  }
+
+  // Colours (configurable in the settings)
+  const hexOk = (v) => /^#[0-9a-f]{6}$/i.test(v || '');
+  const colOf = (k) => (hexOk(cfg[k]) ? cfg[k] : DEFAULTS[k]);
+  const rgbOf = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const rgba = (h, a) => 'rgba(' + rgbOf(h).join(',') + ',' + a + ')';
+  const lighten = (h, k) => 'rgb(' + rgbOf(h).map((v) => Math.round(v + (255 - v) * k)).join(',') + ')';
+  function applyColors() {
+    let st = document.getElementById('ttr-colors');
+    if (!st) { st = el('style', { id: 'ttr-colors' }); document.head.append(st); }
+    const hl = (cls, c) =>
+      '.ttr-row.' + cls + '{background:' + rgba(c, 0.22) + ';border-left:3px solid ' + c + ';padding-left:5px}' +
+      '.ttr-row.' + cls + ' .ttr-sub{color:' + lighten(c, 0.6) + ';font-weight:bold}' +
+      '.ttr-banner.' + cls + '{background:' + c + '}.ttr-banner.' + cls + ' button{color:' + c + '}';
+    st.textContent =
+      '.ttr-row.warn{color:' + colOf('colWarn') + '}.ttr-row.exp{color:' + colOf('colExp') + '}' +
+      '.ttr-banner{background:' + colOf('colBanner') + '}.ttr-banner button{color:' + colOf('colBanner') + '}' +
+      hl('hl-out', colOf('colOut')) + hl('hl-in', colOf('colIn')) + hl('hl-gt', colOf('colGhost'));
+  }
+
   // Diagnostics: compact snapshot of the trade page to share (profile links, title candidates, start of the text)
   function diagnose() {
     const main = mainArea();
@@ -311,6 +408,9 @@
     const rowsD = tradeRows();
     if (rowsD && rowsD.length) rowsD.slice(0, 2).forEach((r, i) => out.push('Row ' + (i + 1) + ': ' + clean(r)));
     else { const bx = document.querySelector('#trade-container'); out.push(bx ? clean(bx) : '(no #trade-container)'); }
+    out.push('--- Money detection (open trade) ---');
+    const pm = parseTradeMoney('');
+    out.push('Own name: "' + ownName() + '" | ' + (pm ? 'received=' + pm.inAmt + ' sent=' + pm.outAmt : 'no money lines found'));
     out.push('--- Text of the trade area ---');
     out.push(((document.querySelector('#trade-container') || {}).innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40).join('\n'));
     out.push('--- Text (start) ---');
@@ -379,6 +479,8 @@
     lastList = now;
     const rows = tradeRows();
     if (!rows) return;
+    // List not rendered yet (e.g. right after F5): do not treat timers as missing
+    if (!rows.length && !document.querySelector('#trade-container ul.trades-cont > li')) return;
 
     timers = load(KEY_TIMERS, timers);
     const seen = new Set();
@@ -428,6 +530,24 @@
       if (t.miss >= 2) delete timers[k];
     });
     if (changed) saveTimers();
+  }
+
+  // Money flags from the open trade; stored on the timer of this trade (kept when you return to the overview)
+  let lastMoney = 0;
+  function syncMoney(id) {
+    const now = Date.now();
+    if (now - lastMoney < 3000) return;
+    lastMoney = now;
+    const t = timers[id];
+    let mon = null;
+    try { mon = parseTradeMoney(t && t.label); } catch (e) { /* ignore */ }
+    if (!mon) return; // money lines not loaded (yet): keep the old status
+    money = load(KEY_MONEY, money);
+    const old = money[id] || {};
+    if (!!old.in !== mon.in || !!old.out !== mon.out) {
+      money[id] = { in: mon.in, out: mon.out, ts: now };
+      save(KEY_MONEY, money);
+    }
   }
 
   let lastParse = 0;
@@ -483,22 +603,21 @@
     #ttr-panel input[type=number],#ttr-panel input[type=text],#ttr-panel input[type=password]{width:80px;background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px}
     #ttr-panel button{background:#444;color:#fff;border:1px solid #666;border-radius:4px;padding:3px 8px;cursor:pointer;margin-top:4px}
     .ttr-row{display:flex;justify-content:space-between;align-items:center;margin:3px 0;padding:3px 0;border-bottom:1px solid #3a3a3a}
-    .ttr-row.warn{color:#ffb74d}.ttr-row.exp{color:#ef5350}
     .ttr-main{flex:1;min-width:0;margin-right:6px}
     .ttr-time{margin:0 14px 0 10px;white-space:nowrap}
     #ttr-panel .ttr-row button{margin:0 0 0 4px;padding:3px 9px;flex:none}
     #ttr-panel select{background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px;max-width:130px}
     .ttr-sub{font-size:10px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .ttr-row.gt{background:rgba(171,71,188,.22);border-left:3px solid #ab47bc;padding-left:5px}
-    .ttr-row.gt .ttr-sub{color:#e1bee7;font-weight:bold}
+    #ttr-panel input[type=color]{width:38px;height:24px;padding:0;border:1px solid #555;border-radius:4px;background:#1b1b1b;cursor:pointer}
+    #ttr-panel input.ttr-secret{-webkit-text-security:disc;text-security:disc}
+    .ttr-pair{display:flex;align-items:center;gap:8px}
     #ttr-diag{width:100%;box-sizing:border-box;height:90px;margin-top:4px;background:#1b1b1b;color:#eee;border:1px solid #555;font-size:10px}
     .ttr-hr{border:0;border-top:1px solid #444;margin:8px 0}
     #ttr-panel summary{cursor:pointer;font-weight:bold;color:#fff;margin:8px 0 4px;padding:6px 0;border-top:1px solid #444;font-size:13px}
     #ttr-banners{position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;display:flex;flex-direction:column;gap:6px;pointer-events:none}
-    .ttr-banner{pointer-events:auto;background:#b71c1c;color:#fff;border-radius:8px;padding:10px 12px;font:14px/1.35 Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;justify-content:space-between;align-items:center;gap:10px}
-    .ttr-banner button{background:#fff;color:#b71c1c;border:0;border-radius:4px;padding:4px 10px;font-weight:bold;cursor:pointer}
+    .ttr-banner{pointer-events:auto;color:#fff;border-radius:8px;padding:10px 12px;font:14px/1.35 Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .ttr-banner button{background:#fff;border:0;border-radius:4px;padding:4px 10px;font-weight:bold;cursor:pointer}
     .ttr-banner a{color:#fff;text-decoration:underline}
-    .ttr-banner.gt{background:#6a1b9a}
   `;
 
   let root, fab, badge, panel, list, banners, apiStatusEl;
@@ -506,6 +625,7 @@
 
   function buildUI() {
     if (!document.getElementById('ttr-style')) document.head.append(el('style', { id: 'ttr-style', textContent: css }));
+    applyColors();
 
     banners = banners || el('div', { id: 'ttr-banners' });
     badge = el('span', { id: 'ttr-badge' });
@@ -531,9 +651,14 @@
       return i;
     };
 
+    // Text field that is masked with CSS (not type="password"), so password managers do not offer to save the key
     const keyInput = el('input', {
-      type: 'password',
+      type: 'text',
+      className: 'ttr-secret',
+      name: 'ttr-api-key-field',
       autocomplete: 'off',
+      spellcheck: false,
+      autocapitalize: 'off',
       placeholder: validKey(PDA_KEY) ? T('apiKeyPhPda') : T('apiKeyPh'),
       value: cfg.apiKey || '',
       disabled: validKey(PDA_KEY)
@@ -543,6 +668,7 @@
       apiBackoffUntil = 0;
       lastParse = 0; // determine the partner name again immediately
     });
+    ['data-lpignore', 'data-1p-ignore', 'data-bwignore', 'data-form-type'].forEach((a) => keyInput.setAttribute(a, a === 'data-form-type' ? 'other' : 'true'));
     apiStatusEl = el('div', { style: 'font-size:11px;color:#aaa;margin:2px 0 4px' });
 
     const addLabel = el('input', { type: 'text', placeholder: T('name'), value: T('defaultName') });
@@ -575,6 +701,17 @@
     langSel.value = cfg.lang === 'de' || cfg.lang === 'en' ? cfg.lang : 'auto';
     langSel.addEventListener('change', () => { cfg.lang = langSel.value; saveCfg(); rebuildUI(); });
 
+    const colInput = (key) => {
+      const i = el('input', { type: 'color', value: colOf(key) });
+      i.addEventListener('input', () => { cfg[key] = i.value; saveCfg(); applyColors(); });
+      return i;
+    };
+    const colReset = el('button', { textContent: T('resetColors') });
+    colReset.addEventListener('click', () => {
+      ['colGhost', 'colIn', 'colOut', 'colWarn', 'colExp', 'colBanner'].forEach((k) => { cfg[k] = DEFAULTS[k]; });
+      saveCfg(); rebuildUI();
+    });
+
     // Collapsible section; its state is saved
     const section = (title, key, children) => {
       const d = el('details', { open: !!cfg[key] }, [el('summary', { textContent: title }), ...children]);
@@ -597,6 +734,15 @@
         resetBtn,
         diagBtn,
         diagBox
+      ]),
+      section(T('highlight'), 'hlOpen', [
+        el('label', {}, [T('colGhost'), colInput('colGhost')]),
+        el('label', {}, [T('moneyIn'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyIn'), colInput('colIn')])]),
+        el('label', {}, [T('moneyOut'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyOut'), colInput('colOut')])]),
+        el('label', {}, [T('colWarn'), colInput('colWarn')]),
+        el('label', {}, [T('colExp'), colInput('colExp')]),
+        el('label', {}, [T('colBanner'), colInput('colBanner')]),
+        colReset
       ]),
       section(T('manual'), 'manualOpen', [
         el('label', {}, [T('name'), addLabel]),
@@ -703,12 +849,13 @@
       ids.sort((a, b) => timers[a].expiresAt - timers[b].expiresAt).forEach((id) => {
         const t = timers[id];
         const rem = t.expiresAt - now;
-        const cls = (rem <= 0 ? 'exp' : rem <= warnMs ? 'warn' : '') + (isGhost(t.title) ? ' gt' : '');
+        const cls = (rem <= 0 ? 'exp' : rem <= warnMs ? 'warn' : '') + ' ' + hlClass(t);
         const del = el('button', { textContent: '\u2715', title: T('remove') });
         del.addEventListener('click', () => { delete timers[id]; saveTimers(); render(); });
         const name = t.label + (t.src === 'page' ? ' \u2713' : '');
         const mainCol = el('div', { className: 'ttr-main' }, [el('div', { textContent: name })]);
-        if (t.title) mainCol.append(el('div', { className: 'ttr-sub', textContent: (isGhost(t.title) ? '\uD83D\uDC7B ' : '') + t.title }));
+        const icons = (isGhost(t.title) ? '\uD83D\uDC7B ' : '') + (cfg.hlMoneyIn && (money[t.id] || {}).in ? '\uD83D\uDCB0 ' : '') + (cfg.hlMoneyOut && (money[t.id] || {}).out ? '\uD83D\uDCB8 ' : '');
+        if (t.title || icons) mainCol.append(el('div', { className: 'ttr-sub', textContent: icons + (t.title || '') }));
         list.append(el('div', { className: 'ttr-row ' + cls }, [
           mainCol,
           el('span', { className: 'ttr-time', textContent: rem <= 0 ? T('expired') : fmt(rem) }),
@@ -745,7 +892,7 @@
     const msg = el('span');
     msg.id = 'ttr-msg-' + t.id;
     const ok = el('button', { textContent: 'OK' });
-    const box = el('div', { className: 'ttr-banner' + (isGhost(t.title) ? ' gt' : ''), id: 'ttr-b-' + t.id }, [
+    const box = el('div', { className: 'ttr-banner ' + hlClass(t), id: 'ttr-b-' + t.id }, [
       el('div', {}, [msg, document.createElement('br'), link]), ok
     ]);
     ok.addEventListener('click', () => box.remove());
@@ -778,10 +925,11 @@
   function tick() {
     // Pick up changes from other tabs
     timers = load(KEY_TIMERS, timers);
+    money = load(KEY_MONEY, money);
     cfg = Object.assign({}, cfg, load(KEY_CFG, {}));
 
     const id = currentTradeId();
-    if (id) syncFromPage(id);
+    if (id) { syncFromPage(id); syncMoney(id); }
     else if (/trade\.php/i.test(location.pathname)) scanTradeList();
 
     const now = Date.now();
@@ -796,6 +944,9 @@
     });
 
     if (changed) saveTimers();
+    // Money status of trades without a timer is dropped after 12 h (trades last 6 h at most)
+    const mk = Object.keys(money).filter((k) => !timers[k] && now - (money[k].ts || 0) > 12 * 3600000);
+    if (mk.length) { mk.forEach((k) => delete money[k]); save(KEY_MONEY, money); }
     updateBannerText();
     render();
   }

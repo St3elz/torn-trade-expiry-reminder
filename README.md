@@ -13,15 +13,26 @@ Never lose a trade to the 6-hour timer again.
 
 *Left: the timer list. The Ghost Trade ("GT #3") is highlighted in purple and shows the trade description under the partner name. Right: the collapsible Settings and Manual timer sections. Screenshots are from Torn PDA (English interface). Player names are partly obscured.*
 
+### Highlighting
+
+<p align="center">
+  <img src="screenshots/highlights-1.png" width="300" alt="Timer list with Ghost Trade (purple) and money received (green) highlights, and the Highlighting settings with colour pickers">
+  <img src="screenshots/highlights-2.png" width="300" alt="Timer list with Ghost Trade (purple), money received (green) and money sent (orange)">
+</p>
+
+*Ghost Trade (purple), money received (green) and money sent (orange), plus the Highlighting section where every colour can be changed. Desktop browser with Tampermonkey. Player names are partly obscured.*
+
 ## Features
 
 - Reads your **Current Trades** on the Trade page: partner name, remaining time (`Expires in` / `Exp:`) and the trade description.
 - One timer per trade. You are warned a set number of minutes before expiry (default: 10 minutes).
 - Warning banner on every Torn page, plus sound, vibration and a browser notification (if your browser allows it).
 - **Ghost Trade highlighting:** if the trade description contains `Ghost Trade` or `GT` (any capitalization, as a separate word), the timer is shown in purple with a ghost icon.
+- **Money highlighting (optional):** when you open a trade, the script reads the money shown for both sides ("$N in trade"). If your partner has put in money, the trade is highlighted in green (💰); if you have put in money, in orange (💸). Both can be switched on separately under **Highlighting**. The status is saved when you open the trade, so it is shown in the timer list afterwards.
+- **All highlight colours are configurable** (Ghost Trade, money received, money sent, warning, expired, banner), with a reset button.
 - **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
 - Floating hourglass button that you can **drag anywhere**, so it does not cover the chat send button. The position is saved.
-- Collapsible **Settings** and **Manual timer** sections (handy on a phone).
+- Collapsible **Settings**, **Highlighting** and **Manual timer** sections (handy on a phone).
 - English and German (Automatic / Deutsch / English).
 
 ## What it does not do
