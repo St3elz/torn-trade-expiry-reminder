@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.12.0
+// @version      1.12.1
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -29,6 +29,7 @@
     lang: 'auto',        // 'auto' | 'de' | 'en'
     settingsOpen: false, // "Settings" section expanded?
     manualOpen: false,   // "Manual timer" section expanded?
+    panelOpen: false,    // timer list (panel) open?
     hlOpen: false,       // "Highlighting" section expanded?
     hlMoneyIn: false,    // highlight trades where money was received
     hlMoneyOut: false,   // highlight trades where money was sent
@@ -168,7 +169,7 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.12.0';         // keep identical to @version in the header
+  const VERSION = '1.12.1';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
@@ -953,6 +954,8 @@
     fab.addEventListener('click', (e) => {
       if (moved) { moved = false; e.preventDefault(); return; } // it was a drag, not a tap
       panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+      cfg.panelOpen = panel.style.display === 'block';
+      saveCfg();
       placePanel();
       render();
     });
@@ -963,6 +966,7 @@
     // Start position: saved one or bottom right; keep it on screen on resize (keyboard, rotation)
     const startPos = () => load(KEY_POS, null) || { x: window.innerWidth - FAB - 8, y: window.innerHeight - FAB - 70 };
     setFabPos(startPos().x, startPos().y, false);
+    if (cfg.panelOpen) { panel.style.display = 'block'; placePanel(); } // restore the open state after a reload
     if (!resizeBound) { resizeBound = true; window.addEventListener('resize', () => setFabPos(startPos().x, startPos().y, false)); }
   }
 

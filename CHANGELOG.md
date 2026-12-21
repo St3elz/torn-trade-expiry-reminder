@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.12.1] - 2026-12-21
+
+### Changed
+- The open/closed state of the timer list is saved and restored after a page reload.
+
 ## [1.12.0] - 2026-12-21
 
 ### Added
