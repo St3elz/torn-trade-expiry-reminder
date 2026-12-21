@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.11.2
+// @version      1.12.0
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -70,7 +70,7 @@
       addTimer: 'Timer hinzufügen', name: 'Name', minutes: 'Minuten', defaultName: 'Trade',
       bannerSoon: '{0} läuft in {1} ab!', bannerGone: '{0} ist abgelaufen!', openTrade: 'Trade öffnen',
       notifBody: '{0} läuft bald ab!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}',
-      autoFetch: 'Geld automatisch lesen', highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
+      version: 'Version', updateAvail: 'Neue Version verfügbar: {0}', autoFetch: 'Geld automatisch lesen', highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warnung', colExp: 'Abgelaufen', colBanner: 'Banner', resetColors: 'Farben zurücksetzen'
     },
     en: {
@@ -85,7 +85,7 @@
       addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
       notifBody: '{0} is about to expire!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
-      autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
+      version: 'Version', updateAvail: 'New version available: {0}', autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours'
     }
   };
@@ -168,6 +168,10 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
+  const VERSION = '1.12.0';         // keep identical to @version in the header
+  const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
+  const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
+  const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
   const KEY_NAMES = 'ttr_names_v1'; // Cache: Torn ID -> name
   const KEY_OWN = 'ttr_own_v1';     // Cache: own Torn ID (to exclude it)
   const PDA_KEY = '###PDA-APIKEY###'; // Torn PDA replaces this placeholder with your API key automatically
@@ -429,6 +433,7 @@
     const rowsD = tradeRows();
     if (rowsD && rowsD.length) rowsD.slice(0, 2).forEach((r, i) => out.push('Row ' + (i + 1) + ': ' + clean(r)));
     else { const bx = document.querySelector('#trade-container'); out.push(bx ? clean(bx) : '(no #trade-container)'); }
+    out.push('Script version: ' + VERSION + ' | latest known: ' + (verInfo.latest || '-'));
     out.push('--- Money detection (open trade) ---');
     const pm = parseTradeMoney('');
     out.push('Own name: "' + ownName() + '" | ' + (pm ? 'received=' + pm.inAmt + ' sent=' + pm.outAmt : 'no money lines found'));
@@ -692,6 +697,27 @@
     }
   } catch (e) { /* ignore */ }
 
+  // Version check: reads @version from the script file in the GitHub repository (at most every 6 hours, retry after 1 hour)
+  const verNum = (v) => String(v).split('.').map((x) => parseInt(x, 10) || 0);
+  const isNewer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  let verInfo = load(KEY_VER, {});
+  let verBusy = false;
+  async function checkVersion() {
+    const now = Date.now();
+    verInfo = load(KEY_VER, verInfo);
+    if (verBusy || now - (verInfo.at || 0) < (verInfo.latest ? 6 : 1) * 3600000) return;
+    verBusy = true;
+    try {
+      const doFetch = rawFetch || (typeof window.fetch === 'function' ? window.fetch.bind(window) : null);
+      if (!doFetch) return;
+      const r = await doFetch(VERSION_URL + '?t=' + Math.floor(now / 600000), { cache: 'no-store' });
+      const m = /@version\s+([0-9][0-9.]*)/.exec(await r.text());
+      verInfo = m ? { at: now, latest: m[1] } : { at: now };
+    } catch (e) { verInfo = { at: now }; } // offline / blocked: try again in an hour
+    finally { verBusy = false; }
+    save(KEY_VER, verInfo);
+  }
+
   let lastParse = 0;
   const viewSkip = new Set(); // single views already covered by a list timer
   function syncFromPage(id) {
@@ -752,6 +778,10 @@
     .ttr-sub{font-size:10px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     #ttr-panel input[type=color]{width:38px;height:24px;padding:0;border:1px solid #555;border-radius:4px;background:#1b1b1b;cursor:pointer}
     #ttr-panel input.ttr-secret{-webkit-text-security:disc;text-security:disc}
+    .ttr-ver{font-size:11px;color:#aaa;margin:8px 0 2px}
+    .ttr-ver .cur{padding:1px 6px;border-radius:8px}
+    .ttr-ver.new .cur{background:#ff9800;color:#000;font-weight:bold}
+    .ttr-ver a{color:#ffb74d;margin-left:6px}
     .ttr-pair{display:flex;align-items:center;gap:8px}
     #ttr-diag{width:100%;box-sizing:border-box;height:90px;margin-top:4px;background:#1b1b1b;color:#eee;border:1px solid #555;font-size:10px}
     .ttr-hr{border:0;border-top:1px solid #444;margin:8px 0}
@@ -762,7 +792,7 @@
     .ttr-banner a{color:#fff;text-decoration:underline}
   `;
 
-  let root, fab, badge, panel, list, banners, apiStatusEl;
+  let root, fab, badge, panel, list, banners, apiStatusEl, verEl;
   let resizeBound = false;
 
   function buildUI() {
@@ -811,6 +841,7 @@
       lastParse = 0; // determine the partner name again immediately
     });
     ['data-lpignore', 'data-1p-ignore', 'data-bwignore', 'data-form-type'].forEach((a) => keyInput.setAttribute(a, a === 'data-form-type' ? 'other' : 'true'));
+    verEl = el('div', { className: 'ttr-ver' });
     apiStatusEl = el('div', { style: 'font-size:11px;color:#aaa;margin:2px 0 4px' });
 
     const addLabel = el('input', { type: 'text', placeholder: T('name'), value: T('defaultName') });
@@ -891,7 +922,8 @@
         el('label', {}, [T('name'), addLabel]),
         el('label', {}, [T('minutes'), addMin]),
         addBtn
-      ])
+      ]),
+      verEl
     ]);
 
     // Button can be dragged with finger/mouse (position is saved); a short tap opens the panel
@@ -986,6 +1018,11 @@
     let alerts = 0;
 
     if (panel.style.display === 'block') {
+      const latest = verInfo.latest, upd = !!latest && isNewer(latest, VERSION);
+      verEl.className = 'ttr-ver' + (upd ? ' new' : '');
+      verEl.textContent = '';
+      verEl.append(T('version') + ' ', el('span', { className: 'cur', textContent: VERSION }));
+      if (upd) verEl.append(el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: T('updateAvail', latest) }));
       apiStatusEl.textContent = T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
       list.textContent = '';
       if (!ids.length) list.append(el('div', { textContent: T('noTimers') }));
@@ -1099,6 +1136,8 @@
     buildUI();
     tick();
     setInterval(tick, 1000);
+    setTimeout(checkVersion, 4000);
+    setInterval(checkVersion, 600000);
     window.addEventListener('hashchange', tick);
   }
 

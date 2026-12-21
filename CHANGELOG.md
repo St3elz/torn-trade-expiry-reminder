@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.12.0] - 2026-12-21
+
+### Added
+- The installed version is shown below the Manual timer section. If a newer version exists in the GitHub repository, the version is highlighted in orange and a link to the latest release is shown. The check reads the `@version` line of the script file at most every 6 hours; no data is sent.
+
 ## [1.11.2] - 2026-12-21
 
 ### Fixed
