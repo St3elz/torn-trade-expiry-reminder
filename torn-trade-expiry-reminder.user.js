@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.11.1
+// @version      1.11.2
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -317,12 +317,21 @@
   function parseTradeMoney(partner, srcLines) {
     const text = srcLines ? '' : ((document.querySelector('#trade-container') || {}).innerText || '');
     const lines = srcLines || text.split('\n').map((x) => x.trim()).filter(Boolean);
-    const me = ownName().toLowerCase();
-    const other = (partner || '').toLowerCase();
+    let me = ownName().toLowerCase();
+    let other = (partner || '').toLowerCase();
     const num = (v) => parseInt(String(v).replace(/\D/g, ''), 10) || 0;
 
+    // "Trade between A & B" names both players (works even if your own name cannot be read, e.g. in Torn PDA)
+    const tb = lines.map((l) => l.match(/^trade between (.+?) & (.+)$/i)).find(Boolean);
+    if (tb) {
+      const a = tb[1].trim().toLowerCase(), b = tb[2].trim().toLowerCase();
+      if (other && (a === other || b === other)) me = a === other ? b : a;
+      else if (me && (a === me || b === me)) other = a === me ? b : a;
+    }
+    const forIdx = lines.findIndex((l) => /^for$/i.test(l)); // your side comes before "For", the partner's after it
+
     // 1) Money of both sides: "<name> ... $34,211,642 in trade" or "No money in trade". The owner is the nearest
-    //    preceding line that is your name or the partner's name (other userscripts may add lines in between).
+    //    preceding line that is your name or the partner's name; otherwise the position relative to "For" decides.
     const sides = [];
     lines.forEach((l, i) => {
       const m = l.match(/^\$([\d.,]+)\s+in trade/i);
@@ -332,21 +341,23 @@
         const c = lines[k].toLowerCase();
         if ((me && c === me) || (other && c === other)) { name = c; break; }
       }
-      sides.push({ name, amt: m ? num(m[1]) : 0 });
+      sides.push({ name, pos: forIdx < 0 ? '' : (i < forIdx ? 'mine' : 'theirs'), amt: m ? num(m[1]) : 0 });
     });
+    const isMine = (x) => (me && x.name === me) || (!x.name && x.pos === 'mine');
+    const isTheirs = (x) => (other && x.name === other) || (!x.name && x.pos === 'theirs');
+    let mineS = sides.find(isMine);
+    let theirsS = sides.find((x) => x !== mineS && isTheirs(x));
     if (sides.length >= 2) {
-      let mine = sides.find((x) => me && x.name === me);
-      let theirs = other ? sides.find((x) => x !== mine && x.name === other) : null;
-      if (!mine) mine = theirs ? sides.find((x) => x !== theirs) : sides[0]; // your own side is shown first
-      if (!theirs) theirs = sides.find((x) => x !== mine);
-      return { in: theirs.amt > 0, out: mine.amt > 0, inAmt: theirs.amt, outAmt: mine.amt };
+      if (!mineS) mineS = theirsS ? sides.find((x) => x !== theirsS) : sides[0]; // your own side is shown first
+      if (!theirsS) theirsS = sides.find((x) => x !== mineS);
+      return { in: theirsS.amt > 0, out: mineS.amt > 0, inAmt: theirsS.amt, outAmt: mineS.amt };
     }
 
     // Only one side shows a money line (e.g. the partner has not put anything in yet): use it for that side
     let part = null;
     if (sides.length === 1 && sides[0].amt > 0) {
-      if (me && sides[0].name === me) part = { in: false, out: true, inAmt: 0, outAmt: sides[0].amt };
-      else if (other && sides[0].name === other) part = { in: true, out: false, inAmt: sides[0].amt, outAmt: 0 };
+      if (mineS) part = { in: false, out: true, inAmt: 0, outAmt: sides[0].amt };
+      else if (theirsS) part = { in: true, out: false, inAmt: sides[0].amt, outAmt: 0 };
     }
 
     // 2) Fallback: trade log "X added $N to the trade ..." / "X removed $N from the trade ..." (lines joined, names may be split off)

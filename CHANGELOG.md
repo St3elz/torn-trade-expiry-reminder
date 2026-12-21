@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.11.2] - 2026-12-21
+
+### Fixed
+- Automatic money reading in Torn PDA: your own name could not be read there, so no money line was assigned. The names are now taken from the "Trade between A & B" line of the trade page, and the position relative to "For" is used as a fallback.
+
 ## [1.11.1] - 2026-12-21
 
 ### Fixed
