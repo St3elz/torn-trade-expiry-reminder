@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.13.0
+// @version      1.13.1
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -169,7 +169,7 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.13.0';         // keep identical to @version in the header
+  const VERSION = '1.13.1';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
@@ -459,7 +459,7 @@
     else { const bx = document.querySelector('#trade-container'); out.push(bx ? clean(bx) : '(no #trade-container)'); }
     let tpD = null; try { tpD = partnerFromTradePage(); } catch (e) { /* ignore */ }
     out.push('Partner from trade page: ' + (tpD ? tpD.name + (tpD.xid ? ' [' + tpD.xid + ']' : '') : '-'));
-    out.push('Script version: ' + VERSION + ' | latest known: ' + (verInfo.latest || '-'));
+    out.push('Script version: ' + VERSION + ' | latest known: ' + (verInfo.latest || '-') + (verInfo.err ? ' | last check failed: ' + verInfo.err : ''));
     out.push('--- Money detection (open trade) ---');
     const pm = parseTradeMoney('');
     out.push('Own name: "' + ownName() + '" | ' + (pm ? 'received=' + pm.inAmt + ' sent=' + pm.outAmt : 'no money lines found'));
@@ -735,16 +735,42 @@
     if (verBusy || (!force && now - (verInfo.at || 0) < (verInfo.latest ? 6 : 1) * 3600000)) return;
     verBusy = true;
     if (force) verMsg = { k: 'verChecking', at: now };
-    let ok = false;
-    try {
-      const doFetch = rawFetch || (typeof window.fetch === 'function' ? window.fetch.bind(window) : null);
-      if (!doFetch) throw new Error('no fetch');
-      const r = await doFetch(VERSION_URL + '?t=' + (force ? now : Math.floor(now / 600000)), { cache: 'no-store' });
-      const m = /@version\s+([0-9][0-9.]*)/.exec(await r.text());
-      verInfo = m ? { at: now, latest: m[1] } : { at: now };
-      ok = !!m;
-    } catch (e) { verInfo = { at: now, latest: verInfo.latest }; } // offline / blocked: try again in an hour
-    finally { verBusy = false; }
+    let ok = false, err = '';
+    const url = VERSION_URL + '?t=' + (force ? now : Math.floor(now / 600000));
+    const transports = [
+      // 1) normal fetch (may be blocked by the Content-Security-Policy of torn.com)
+      async () => {
+        const f = rawFetch || (typeof window.fetch === 'function' ? window.fetch.bind(window) : null);
+        if (!f) throw new Error('no fetch');
+        const r = await f(url, { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      },
+      // 2) Torn PDA: the app loads the page itself (not subject to the page CSP)
+      async () => {
+        const h = window.flutter_inappwebview;
+        if (!h || typeof h.callHandler !== 'function') throw new Error('no PDA handler');
+        const r = await h.callHandler('PDA_httpGet', url, {});
+        const t = r && (r.responseText != null ? r.responseText : r);
+        if (typeof t !== 'string') throw new Error('PDA: bad response');
+        return t;
+      },
+      // 3) Tampermonkey with GM_xmlhttpRequest granted (not the case with @grant none, kept as a safety net)
+      () => new Promise((res, rej) => {
+        const g = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : (window.GM && window.GM.xmlHttpRequest);
+        if (!g) return rej(new Error('no GM_xmlhttpRequest'));
+        g({ method: 'GET', url, onload: (r) => res(r.responseText), onerror: () => rej(new Error('GM error')), ontimeout: () => rej(new Error('GM timeout')) });
+      })
+    ];
+    for (const tr of transports) {
+      try {
+        const m = /@version\s+([0-9][0-9.]*)/.exec(await tr());
+        if (m) { verInfo = { at: now, latest: m[1] }; ok = true; break; }
+        err += 'no @version found; ';
+      } catch (e) { err += String((e && e.message) || e).slice(0, 80) + '; '; }
+    }
+    if (!ok) verInfo = { at: now, latest: verInfo.latest, err: err.trim() };
+    verBusy = false;
     if (force) verMsg = { k: ok ? 'verUpToDate' : 'verFailed', at: Date.now() };
     save(KEY_VER, verInfo);
   }
@@ -1066,6 +1092,7 @@
         btn.addEventListener('click', () => { checkVersion(true); });
         verEl.append(T('version') + ' ', el('span', { className: 'cur', textContent: VERSION }), btn);
         if (msgK) verEl.append(el('span', { className: 'msg', textContent: T(msgK) }));
+        if (msgK === 'verFailed') verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: 'GitHub \u2197' })]));
         if (upd) verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: T('updateAvail', latest) })]));
       }
       apiStatusEl.textContent = T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));

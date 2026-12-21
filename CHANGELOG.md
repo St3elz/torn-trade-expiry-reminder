@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.13.1]
+- Fixed: the version check failed when torn.com blocks requests to GitHub. It now tries several ways (normal request, Torn PDA's own HTTP handler, GM_xmlhttpRequest if available).
+- When the check still fails, a GitHub link is shown and the diagnostics state the reason.
+
 ## Documentation - 2026-12-21
 - Screenshots in the README now have numbered frames that mark the area each picture is about, with a legend.
 

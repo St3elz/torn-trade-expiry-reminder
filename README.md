@@ -38,6 +38,15 @@ Left image: (1) highlighted timers, purple = Ghost Trade, green = money received
 
 (1) Money status of all listed trades, read without opening them; (2) the option **Read money automatically**.
 
+### Version check
+
+<p align="center">
+  <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button">
+  <img src="screenshots/version-check-failed.png" width="300" alt="Version line after a failed check">
+</p>
+
+*(1) The version line at the bottom of the panel with the **Check for updates** button. Right: the message shown when the check could not reach GitHub (a link to the repository appears then). Screenshots show the German interface. Player names are partly obscured.*
+
 ## Features
 
 - Reads your **Current Trades** on the Trade page: partner name, remaining time (`Expires in` / `Exp:`) and the trade description.
