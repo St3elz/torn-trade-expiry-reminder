@@ -47,6 +47,14 @@ Left image: (1) highlighted timers, purple = Ghost Trade, green = money received
 
 *(1) The version line at the bottom of the panel (Torn PDA, German interface). Left: installed version with the **Check for updates** button. Right: a newer version exists, so the installed version turns orange and a link to the release appears. In desktop Tampermonkey the button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. Player names are partly obscured.*
 
+### Notification status
+
+<p align="center">
+  <img src="screenshots/notification.png" width="300" alt="Settings with the notification status and the Send test button">
+</p>
+
+*(1) Below the Notification checkbox the script shows whether notifications are allowed, with an **Allow** button (if not asked yet) or a **Send test** button (if allowed). Desktop browser. In Torn PDA the web notification API does not exist, so "not available" is shown there; banner and sound still work.*
+
 ## Features
 
 - Reads your **Current Trades** on the Trade page: partner name, remaining time (`Expires in` / `Exp:`) and the trade description.
