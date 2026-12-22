@@ -17,7 +17,7 @@ Never lose a trade to the 6-hour timer again.
 2. Hourglass button (can be dragged anywhere)
 3. Collapsible sections Settings and Manual timer
 
-On the right image: (1) timer list, (2) Settings with language, trade duration, warning time, alerts and API key, (3) Manual timer.
+On the right image: (1) timer list, (2) Settings with trade duration, warning time, alerts and API key, (3) Manual timer.
 
 ### Highlighting
 
@@ -68,7 +68,6 @@ Left image: (1) highlighted timers, purple = Ghost Trade, green = money received
 - **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
 - Floating hourglass button that you can **drag anywhere**, so it does not cover the chat send button. The position is saved.
 - Collapsible **Settings**, **Highlighting** and **Manual timer** sections (handy on a phone).
-- English and German (Automatic / Deutsch / English).
 
 ## What it does not do
 
@@ -103,7 +102,6 @@ Left image: (1) highlighted timers, purple = Ghost Trade, green = money received
 
 | Setting | Description |
 | --- | --- |
-| Language | Automatic, Deutsch or English. |
 | Trade duration (min) | Fallback length (default 360) used only if no countdown can be read. |
 | Warn before (min) | How long before expiry you get warned (default 10). |
 | Sound / Vibration / Notification | Switch each alert on or off. Below the checkbox the script shows whether notifications are allowed (allowed / blocked / not allowed yet / not available). With "not allowed yet" there is an Allow button, with "allowed" a Send test button. |

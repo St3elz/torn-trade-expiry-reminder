@@ -2,9 +2,8 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.13.4
+// @version      1.14.0
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
-// @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
 // @grant        none
@@ -26,7 +25,6 @@
     vibrate: true,
     notify: true,    // Browser notification (if available)
     apiKey: '',      // Torn API key (Tampermonkey only; Torn PDA supplies it automatically)
-    lang: 'auto',        // 'auto' | 'de' | 'en'
     settingsOpen: false, // "Settings" section expanded?
     manualOpen: false,   // "Manual timer" section expanded?
     panelOpen: false,    // timer list (panel) open?
@@ -57,29 +55,14 @@
   const saveCfg = () => save(KEY_CFG, cfg);
   const saveTimers = () => save(KEY_TIMERS, timers);
 
-  // ---------- Language (German / English) ----------
+  // ---------- Texts (English) ----------
   const I18N = {
-    de: {
-      fabTitle: 'Trade-Erinnerung', activeTimers: 'Aktive Trade-Timer', noTimers: 'Keine aktiven Timer.',
-      expired: 'abgelaufen', remove: 'Entfernen', settings: 'Einstellungen', manual: 'Manueller Timer',
-      duration: 'Trade-Laufzeit (Min)', warn: 'Warnung vorher (Min)', sound: 'Ton', vibrate: 'Vibration',
-      notify: 'Benachrichtigung', apiKey: 'Torn-API-Key', apiKeyPhPda: 'PDA: automatisch', apiKeyPh: '16 Zeichen',
-      language: 'Sprache', langAuto: 'Automatisch', nameLookup: 'Namensabfrage: {0}',
-      stReady: 'bereit', stNoKey: 'Kein API-Key (dann Name aus der Seite)', stOk: 'API OK',
-      stErr: 'API-Fehler {0}', stBadKey: 'API-Fehler {0} (Key ungültig)', stUnreach: 'API nicht erreichbar',
-      restart: 'Aktuellen Trade neu starten', noTradeOpen: 'Kein Trade geöffnet', diag: 'Diagnose kopieren',
-      addTimer: 'Timer hinzufügen', name: 'Name', minutes: 'Minuten', defaultName: 'Trade',
-      bannerSoon: '{0} läuft in {1} ab!', bannerGone: '{0} ist abgelaufen!', openTrade: 'Trade öffnen',
-      notifBody: '{0} läuft bald ab!', notifState: 'Benachrichtigungen', nsGranted: 'erlaubt', nsDenied: 'blockiert – in den Website-Einstellungen des Browsers bzw. in den Systemeinstellungen erlauben', nsDefault: 'noch nicht erlaubt', nsNone: 'in diesem Browser/in Torn PDA nicht verfügbar (Banner, Ton und Vibration funktionieren weiterhin)', nsAllow: 'Erlauben', nsTest: 'Test senden', nsTestBody: 'Testbenachrichtigung – es funktioniert!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}',
-      version: 'Version', verCheck: 'Nach Update suchen', verChecking: 'Prüfe …', verUpToDate: 'Aktuell', verFailed: 'Prüfung fehlgeschlagen', updateAvail: 'Neue Version verfügbar: {0}', autoFetch: 'Geld automatisch lesen', highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
-      colWarn: 'Warnung', colExp: 'Abgelaufen', colBanner: 'Banner', resetColors: 'Farben zurücksetzen'
-    },
     en: {
       fabTitle: 'Trade reminder', activeTimers: 'Active trade timers', noTimers: 'No active timers.',
       expired: 'expired', remove: 'Remove', settings: 'Settings', manual: 'Manual timer',
       duration: 'Trade duration (min)', warn: 'Warn before (min)', sound: 'Sound', vibrate: 'Vibration',
       notify: 'Notification', apiKey: 'Torn API key', apiKeyPhPda: 'PDA: automatic', apiKeyPh: '16 characters',
-      language: 'Language', langAuto: 'Automatic', nameLookup: 'Name lookup: {0}',
+      nameLookup: 'Name lookup: {0}',
       stReady: 'ready', stNoKey: 'No API key (name taken from the page)', stOk: 'API OK',
       stErr: 'API error {0}', stBadKey: 'API error {0} (invalid key)', stUnreach: 'API unreachable',
       restart: 'Restart current trade', noTradeOpen: 'No trade open', diag: 'Copy diagnostics',
@@ -90,12 +73,8 @@
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours'
     }
   };
-  // "auto": German if the browser/app language is German, English otherwise
-  const lang = () => (cfg.lang === 'de' || cfg.lang === 'en'
-    ? cfg.lang
-    : (/^de/i.test(navigator.language || '') ? 'de' : 'en'));
   const T = (k, ...args) => {
-    let s = (I18N[lang()][k] !== undefined ? I18N[lang()][k] : (I18N.en[k] !== undefined ? I18N.en[k] : k));
+    let s = I18N.en[k] !== undefined ? I18N.en[k] : k;
     args.forEach((v, i) => { s = s.replace('{' + i + '}', v); });
     return s;
   };
@@ -169,7 +148,7 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.13.4';         // keep identical to @version in the header
+  const VERSION = '1.14.0';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
@@ -937,10 +916,6 @@
       delete timers[id]; registerTrade(id); render();
     });
 
-    const langSel = el('select', {}, [['auto', T('langAuto')], ['de', 'Deutsch'], ['en', 'English']]
-      .map(([v, l]) => el('option', { value: v, textContent: l })));
-    langSel.value = cfg.lang === 'de' || cfg.lang === 'en' ? cfg.lang : 'auto';
-    langSel.addEventListener('change', () => { cfg.lang = langSel.value; saveCfg(); rebuildUI(); });
 
     const colInput = (key) => {
       const i = el('input', { type: 'color', value: colOf(key) });
@@ -964,7 +939,6 @@
       el('h4', { textContent: T('activeTimers') }),
       list,
       section(T('settings'), 'settingsOpen', [
-        el('label', {}, [T('language'), langSel]),
         el('label', {}, [T('duration'), numInput('durationMin', 1, 10080)]),
         el('label', {}, [T('warn'), numInput('warnMin', 1, 1440)]),
         el('label', {}, [T('sound'), chk('sound')]),
@@ -1038,7 +1012,7 @@
     if (!resizeBound) { resizeBound = true; window.addEventListener('resize', () => setFabPos(startPos().x, startPos().y, false)); }
   }
 
-  // Rebuild the UI after a language change (panel stays open, position is kept)
+  // Rebuild the UI (e.g. after resetting settings; panel stays open, position is kept)
   function rebuildUI() {
     const open = panel && panel.style.display === 'block';
     if (root) root.remove();
@@ -1093,7 +1067,7 @@
       // Rebuild the version line only when its content changes (a rebuild every second would swallow clicks on the button)
       const latest = verInfo.latest, upd = !!latest && isNewer(latest, VERSION);
       const msgK = verMsg && (verMsg.k === 'verChecking' || now - verMsg.at < 30000) ? (verMsg.k === 'verUpToDate' && upd ? '' : verMsg.k) : '';
-      const vkey = [VERSION, latest, upd, msgK, cfg.lang, canManualCheck()].join('|');
+      const vkey = [VERSION, latest, upd, msgK, canManualCheck()].join('|');
       if (verEl.dataset.k !== vkey) {
         verEl.dataset.k = vkey;
         verEl.className = 'ttr-ver' + (upd ? ' new' : '');
@@ -1108,7 +1082,7 @@
         if (msgK === 'verFailed') verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: 'GitHub \u2197' })]));
         if (upd) verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: T('updateAvail', latest) })]));
       }
-      const np = notifPerm(), nkey = np + '|' + cfg.lang;
+      const np = notifPerm(), nkey = np;
       if (notifEl.dataset.k !== nkey) {
         notifEl.dataset.k = nkey;
         notifEl.textContent = '';

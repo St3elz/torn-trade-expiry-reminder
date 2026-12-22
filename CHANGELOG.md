@@ -2,6 +2,9 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.14.0]
+- The German interface and the language selector were removed. The script is English only. Old language settings are ignored.
+
 ## [1.13.4]
 - Diagnostics now list whether the Notification API exists and which `PDA_*` bridge functions are available, to find out whether Torn PDA offers a native notification handler.
 
