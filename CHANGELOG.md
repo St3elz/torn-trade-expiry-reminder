@@ -2,6 +2,39 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.17.0] - 2026-12-23
+
+### Security
+- **Copy diagnostics** could contain your API key if you had entered it in the settings (since 1.9.4). The script's own panel is now left out and the key is removed from the text. If you have posted diagnostics publicly, check them for your key and create a new key in the Torn settings if necessary.
+
+### Added
+- Optional **Read money via API**: reads the money of your ongoing trades with the official Torn API, without opening them. Off by default, needs a key with Limited Access.
+- Overview of the API key usage (storage, sharing, purpose, access level) below the key field.
+
+## [1.16.1] - 2026-12-22
+
+### Changed
+- The coloured rows in the timer list extend beyond the X button.
+
+## [1.16.0] - 2026-12-22
+
+### Removed
+- **Read money automatically.** The script no longer requests trades in the background, because the Torn script rules do not allow requests that you have not triggered yourself. The money status is read when you open a trade. The script now makes no requests of its own to torn.com.
+- The recording of the page's own trade requests for the diagnostics.
+
+### Added
+- Tap a timer to open the trade.
+- The hourglass button shows the time until the next trade expires.
+- A bar shows the remaining time of each trade.
+- Removed trades stay removed. "Show again" brings them back.
+
+### Changed
+- Larger text, clearer spacing and larger buttons in the panel.
+
+### Fixed
+- A tap in the timer list could get lost because the list was rebuilt every second.
+- The panel was cut off at the right edge when the hourglass button was on the right side.
+
 ## [1.15.2] - 2026-12-22
 
 ### Changed

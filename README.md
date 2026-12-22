@@ -32,7 +32,7 @@ Never lose a trade to the 6-hour timer again.
   <img src="screenshots/highlighting.png" width="300" alt="Highlighting">
 </p>
 
-1. Highlighting section: colour pickers for every highlight, switches for money received / money sent, option Read money automatically, Reset colours  
+1. Highlighting section: colour pickers for every highlight, switches for money received / money sent, Reset colours  
 
 **4. Manual timer**
 
@@ -51,16 +51,7 @@ Never lose a trade to the 6-hour timer again.
 1. Ghost Trade (purple), money received (green) and money sent (orange)  
 2. Colour settings  
 
-**6. Read money automatically (desktop)**
-
-<p align="center">
-  <img src="screenshots/read-money-auto.png" width="300" alt="Read money automatically (desktop)">
-</p>
-
-1. Money status of all listed trades, read without opening them  
-2. Option Read money automatically  
-
-**7. Version line with the Check for updates button (Torn PDA)**
+**6. Version line with the Check for updates button (Torn PDA)**
 
 <p align="center">
   <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button (Torn PDA)">
@@ -68,7 +59,7 @@ Never lose a trade to the 6-hour timer again.
 
 1. Installed version and button to look for a newer version  
 
-**8. Warning banner (Torn PDA)**
+**7. Warning banner (Torn PDA)**
 
 <p align="center">
   <img src="screenshots/banner.png" width="300" alt="Warning banner (Torn PDA)">
@@ -76,7 +67,7 @@ Never lose a trade to the 6-hour timer again.
 
 1. Banner with partner, trade title, remaining time, link to the trade and OK button. It uses the colour of the highlight (here purple for a Ghost Trade) and stays until you press OK or the timer is gone  
 
-**9. Info box**
+**8. Info box**
 
 <p align="center">
   <img src="screenshots/info.png" width="300" alt="Info box">
@@ -85,7 +76,7 @@ Never lose a trade to the 6-hour timer again.
 1. Info symbol: opens and closes the box  
 2. Author, license, latest changes and a link to the full changelog  
 
-**10. New version available (Torn PDA)**
+**9. New version available (Torn PDA)**
 
 <p align="center">
   <img src="screenshots/version-check-update.png" width="300" alt="New version available (Torn PDA)">
@@ -102,7 +93,9 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 - Warning banner on every Torn page, plus sound, vibration and a browser notification (if your browser allows it).
 - **Ghost Trade highlighting:** if the trade description contains `Ghost Trade` or `GT` (any capitalization, as a separate word), the timer is shown in purple with a ghost icon.
 - **Money highlighting (optional):** when you open a trade, the script reads the money shown for both sides ("$N in trade"). If your partner has put in money, the trade is highlighted in green (💰); if you have put in money, in orange (💸). Both can be switched on separately under **Highlighting**. The status is saved when you open the trade, so it is shown in the timer list afterwards.
-- **Automatic money reading:** while the Trade overview is open, the script reads the money of each listed trade in the background, so you do not have to open every trade. It sends the same request the trade page sends itself (one trade at a time, at most once every 2 minutes per trade). Can be switched off under **Highlighting**.
+- **Follows the Torn script rules:** The script makes no requests of its own to torn.com. The money status is read when you open a trade yourself. Optional name lookups and the optional automatic money status use the official Torn API.
+- **Tap a timer to open the trade.** A bar shows how much of the time is left.
+- The hourglass button shows the time until the next trade expires (for example `3h56` or `12m`).
 - **Version check:** the installed version is shown below the Manual timer section and highlighted when a newer version is available on GitHub (checked at most every 6 hours, no data is sent). A **Check for updates** button next to it starts the check manually.
 - **All highlight colours are configurable** (Ghost Trade, money received, money sent, warning, expired, banner), with a reset button.
 - **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
@@ -132,7 +125,7 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 ## Usage
 
 1. Open the Trade page. The script reads the **Current Trades** list and creates a timer for each trade. A check mark next to a name means the time was read from the page.
-2. Tap the hourglass button to see all timers, sorted by remaining time. Orange means inside the warning window, red means expired. Use the ✕ to remove a timer.
+2. Tap the hourglass button to see all timers, sorted by remaining time. Orange means inside the warning window, red means expired. Tap a timer to open the trade. Use the ✕ to remove a timer; a removed trade stays removed until you press **Show again**.
 3. When a trade enters the warning window, a banner appears on whatever Torn page you are on. Tap **Open trade** in the banner to jump to it. The banner stays, also when you change or reload the page, until you press OK or the timer is gone.
 4. If you open a trade directly, a timer is only created when the page shows a countdown, so completed trades are never added.
 5. **Manual timer:** open the *Manual timer* section, enter a name and minutes, then press *Add timer*.
@@ -158,9 +151,18 @@ By default the script reads partner names directly from the page, so no API key 
 
 If you add an API key (Torn PDA fills it in automatically), the script uses it to look up player names by ID:
 
-- Only basic profile data is requested: your own ID and the partner's name.
+- For names only basic profile data is requested: your own ID and the partner's name.
+- Optional: with "Read money via API" (Highlighting section, off by default) the script reads the money of your ongoing trades with the official Torn API, without opening them. This needs a key with Limited Access. The list is checked at most once a minute while Torn is visible, details are only requested for trades that have changed.
 - The key is stored locally in your browser (`localStorage` on torn.com) and is only sent to `api.torn.com`.
 - Names are cached locally to keep API calls low. After an API error the script pauses lookups for 60 seconds.
+
+| API key usage | |
+| --- | --- |
+| Data storage | Only locally in your browser: player names, timers, money status |
+| Data sharing | Nobody |
+| Purpose of use | Player names. Only if "Read money via API" is on: money in your ongoing trades |
+| Key storage & sharing | Stored locally / not shared, only sent to api.torn.com. In Torn PDA the app supplies the key |
+| Key access level | Public for names, Limited Access for money via API |
 
 If you are not comfortable with this, leave the key empty.
 

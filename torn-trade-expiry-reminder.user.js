@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.15.2
+// @version      1.17.0
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -18,6 +18,8 @@
   const KEY_CFG = 'ttr_cfg_v1';
   const KEY_TIMERS = 'ttr_timers_v1';
   const KEY_MONEY = 'ttr_money_v1'; // money status per trade ID (kept separately, survives timer rebuilds / F5)
+  const KEY_APITR = 'ttr_apitrades_v1'; // { at, mod: { tradeId: modified_at }, st }: money status via the API
+  const KEY_HIDDEN = 'ttr_hidden_v1'; // trades removed from the list by the user
   const DEFAULTS = {
     durationMin: 360, // Maximum trade duration (6 h), used as a fallback if the countdown cannot be read
     warnMin: 10,     // Warn this many minutes BEFORE expiry
@@ -31,7 +33,7 @@
     hlOpen: false,       // "Highlighting" section expanded?
     hlMoneyIn: false,    // highlight trades where money was received
     hlMoneyOut: false,   // highlight trades where money was sent
-    autoFetch: true,     // read the money of listed trades in the background (same request the trade page makes)
+    apiMoney: false,     // read the money of ongoing trades with the official Torn API (Limited Access key)
     colGhost: '#ab47bc', // Ghost Trade / GT
     colIn: '#43a047',    // money received
     colOut: '#fb8c00',   // money sent
@@ -50,6 +52,7 @@
 
   let cfg = Object.assign({}, DEFAULTS, load(KEY_CFG, {}));
   let timers = load(KEY_TIMERS, {});
+  let hidden = load(KEY_HIDDEN, {}); // { tradeId: { ts, t: timer, miss } }: trades removed with the X
   let money = load(KEY_MONEY, {}); // { tradeId: { in, out, ts } }
 
   const saveCfg = () => save(KEY_CFG, cfg);
@@ -69,9 +72,11 @@
       addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
       notifBody: '{0} is about to expire!', notifState: 'Notifications', nsGranted: 'allowed', nsDenied: 'blocked – allow them in the browser site settings or system settings', nsDefault: 'not allowed yet', nsNone: 'not available in this browser / in Torn PDA (banner, sound and vibration still work)', nsAllow: 'Allow', nsTest: 'Send test', nsTestBody: 'Test notification – it works!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
-      version: 'Version', verCheck: 'Check for updates', verChecking: 'Checking ...', verUpToDate: 'Up to date', verFailed: 'Check failed', updateAvail: 'New version available: {0}', autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
+      version: 'Version', verCheck: 'Check for updates', verChecking: 'Checking ...', verUpToDate: 'Up to date', verFailed: 'Check failed', updateAvail: 'New version available: {0}', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours',
-      info: 'Info', author: 'Author', license: 'License', changelog: 'Changelog', fullChangelog: 'Full changelog'
+      apiMoney: 'Read money via API', amOff: 'Needs a Torn API key with Limited Access.', amHl: 'Switch on "Money received" or "Money sent" first.', amWait: 'Money via API: waiting', amOk: 'Money via API: OK', amAccess: 'Money via API: this key is not allowed to read trades. Limited Access is required.', amErr: 'Money via API: error {0}', amNet: 'Money via API: unreachable',
+      tosTitle: 'API key usage', tosStore: 'Data storage', tosStoreV: 'Only locally in this browser: player names, timers, money status', tosShare: 'Data sharing', tosShareV: 'Nobody', tosUse: 'Purpose of use', tosUseV: 'Player names. Only if "Read money via API" is on: money in your ongoing trades', tosKey: 'Key storage & sharing', tosKeyV: 'Stored locally / not shared, only sent to api.torn.com', tosKeyPda: 'Supplied by Torn PDA, not stored by the script / not shared, only sent to api.torn.com', tosLevel: 'Key access level', tosLevelV: 'Public for names, Limited Access for money via API',
+      hiddenTrades: '{0} removed from the list', showHidden: 'Show again', info: 'Info', author: 'Author', license: 'License', changelog: 'Changelog', fullChangelog: 'Full changelog'
     }
   };
   const T = (k, ...args) => {
@@ -81,6 +86,8 @@
   };
 
   // ---------- Helpers ----------
+  // Short form for the hourglass button: 3h56, 12m, <1m
+  const fmtShort = (ms) => { const m = Math.floor(ms / 60000); return m >= 60 ? Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') : m >= 1 ? m + 'm' : '<1m'; };
   const fmt = (ms) => {
     const neg = ms < 0;
     let s = Math.floor(Math.abs(ms) / 1000);
@@ -149,15 +156,15 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.15.2';         // keep identical to @version in the header
+  const VERSION = '1.17.0';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const REPO_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder';
   // Shown in the "Info" section (opened with the info symbol; latest versions only, the full list is in CHANGELOG.md)
   const CHANGES = [
-    ['1.15.2', ['The info is now opened with the \u24D8 symbol at the top of the panel.']],
-    ['1.15.1', ['The warning banner stays after a page change until you press OK or the timer is gone.', 'The hourglass button no longer jumps when pages change.', 'New Info section with author, license and changelog.']],
-    ['1.14.0', ['English only, language selector removed.']]
+    ['1.17.0', ['Optional: read the money of your trades with the official Torn API (Limited Access key, off by default).', 'Overview of the API key usage below the key field.', 'Fixed: the diagnostics could contain the API key.']],
+    ['1.16.1', ['The coloured rows extend beyond the X button.']],
+    ['1.16.0', ['Money is no longer read in the background (Torn script rules). It is read when you open a trade.', 'Tap a timer to open the trade.', 'The hourglass shows the time of the next trade.', 'Removed trades stay removed, "Show again" brings them back.', 'Larger text and a bar for the remaining time.']]
   ];
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
   const KEY_NAMES = 'ttr_names_v1'; // Cache: Torn ID -> name
@@ -415,9 +422,11 @@
     const hl = (cls, c) =>
       '.ttr-row.' + cls + '{background:' + rgba(c, 0.22) + ';border-left:3px solid ' + c + ';padding-left:5px}' +
       '.ttr-row.' + cls + ' .ttr-sub{color:' + lighten(c, 0.6) + ';font-weight:bold}' +
+      '.ttr-row.' + cls + ' .ttr-bar i{background:' + c + '}' +
       '.ttr-banner.' + cls + '{background:' + c + '}.ttr-banner.' + cls + ' button{color:' + c + '}';
     st.textContent =
       '.ttr-row.warn{color:' + colOf('colWarn') + '}.ttr-row.exp{color:' + colOf('colExp') + '}' +
+      '#ttr-next.warn{background:' + colOf('colWarn') + ';color:#000}' +
       '.ttr-banner{background:' + colOf('colBanner') + '}.ttr-banner button{color:' + colOf('colBanner') + '}' +
       hl('hl-out', colOf('colOut')) + hl('hl-in', colOf('colIn')) + hl('hl-gt', colOf('colGhost'));
   }
@@ -438,6 +447,7 @@
     });
     out.push('--- Title/description candidates ---');
     [...main.querySelectorAll('[class*="title" i], [class*="descr" i], [id*="title" i], [id*="descr" i], input[type="text"], textarea')]
+      .filter((e) => !e.closest('#ttr-root, #ttr-banners')) // never the script's own panel (API key field)
       .slice(0, 12).forEach((e) => out.push(e.tagName + ' class="' + e.className + '" id="' + e.id + '" text="' + ((e.value || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80)) + '"'));
     const clean = (e) => e.outerHTML.replace(/<svg[\s\S]*?<\/svg>/gi, '<svg/>').replace(/\sstyle="[^"]*"/g, '').replace(/\s+/g, ' ').slice(0, 2500);
     out.push('--- Trade container (HTML) ---');
@@ -454,17 +464,15 @@
     out.push('--- Money detection (open trade) ---');
     const pm = parseTradeMoney('');
     out.push('Own name: "' + ownName() + '" | ' + (pm ? 'received=' + pm.inAmt + ' sent=' + pm.outAmt : 'no money lines found'));
-    out.push('--- Trade requests made by the page (open a trade first) ---');
-    netLog.forEach((l) => out.push(l));
-    out.push('--- Read money automatically: ' + (cfg.autoFetch ? 'on' : 'off') + ' ---');
-    Object.keys(fetchState).forEach((k) => { const i = fetchState[k]; out.push('#' + k + ': status=' + i.status + ' raw=' + i.raw + ' lines=' + i.lines + ' inTrade=' + i.hasInTrade + ' added=' + i.hasAdded + ' -> ' + i.result); });
-    const smp = Object.keys(fetchState).map((k) => fetchState[k]).filter((i) => i.sample).sort((a, b) => a.lines - b.lines)[0];
-    if (smp) { out.push('--- Sample of one response (first lines) ---'); out.push(smp.sample); }
+    out.push('Money via API: ' + (cfg.apiMoney ? 'on' : 'off') + ' | status=' + JSON.stringify(apiTr.st || null) + ' | ongoing trades=' + (apiTr.listed === undefined ? '-' : apiTr.listed) + ' | matching timers=' + (apiTr.matched === undefined ? '-' : apiTr.matched));
     out.push('--- Text of the trade area ---');
     out.push(((document.querySelector('#trade-container') || {}).innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40).join('\n'));
     out.push('--- Text (start) ---');
     out.push((main.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40).join('\n'));
-    return out.join('\n');
+    // Safety net: the API key must never be part of the diagnostics
+    let txt = out.join('\n');
+    [cfg.apiKey, apiKey()].forEach((k) => { if (k && k.length >= 8) txt = txt.split(k).join('[API key removed]'); });
+    return txt;
   }
 
   // ---------- Trade overview (trade.php without an open trade) ----------
@@ -542,6 +550,7 @@
       const tid = rowTradeId(row);
       const pkey = 'p' + xid;
       const key = tid || pkey; // without a trade ID: one entry per partner
+      if (tid && hidden[tid]) { hidden[tid].miss = 0; seen.add(tid); return; } // removed by the user
       if (tid && !timers[tid] && timers[pkey] && timers[pkey].fromList) {
         timers[tid] = timers[pkey]; timers[tid].id = tid; delete timers[pkey]; changed = true;
       }
@@ -578,8 +587,11 @@
       t.miss = (t.miss || 0) + 1; changed = true;
       if (t.miss >= 2) delete timers[k];
     });
+    // Forget removed trades once they are no longer listed
+    const hk = Object.keys(hidden);
+    hk.forEach((k) => { if (!seen.has(k) && (hidden[k].miss = (hidden[k].miss || 0) + 1) >= 2) delete hidden[k]; });
+    if (hk.length) save(KEY_HIDDEN, hidden);
     if (changed) saveTimers();
-    autoFetchMoney(rows.map(rowTradeId).filter(Boolean));
   }
 
   // Money flags from the open trade; stored on the timer of this trade (kept when you return to the overview)
@@ -604,115 +616,51 @@
     }
   }
 
-  // Reads the money of a listed trade in the background with the same request the trade page makes itself
-  // (POST trade.php?rfcv=...  body: step=view&ID=<id>&ajax). Needs Torn's request token; without it nothing is sent.
-  const fetchState = {}; // tradeId -> { at, status, lines, result }
-  let fetching = false;
-  const rfcToken = () => {
-    try { if (typeof window.getRFC === 'function') { const v = window.getRFC(); if (v) return v; } } catch (e) { /* ignore */ }
-    const m = (document.cookie || '').match(/(?:^|;\s*)rfc_v=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : '';
-  };
-  const textLines = (raw) => {
-    let html = String(raw);
-    try { // the answer may be JSON with HTML inside
-      const j = JSON.parse(html);
-      const parts = [];
-      const walk = (v) => { if (typeof v === 'string') parts.push(v); else if (v && typeof v === 'object') Object.keys(v).forEach((k) => walk(v[k])); };
-      walk(j); html = parts.join('\n');
-    } catch (e) { /* plain HTML */ }
-    const tx = document.createElement('textarea');
-    return html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, '\n')
-      .split('\n').map((x) => { tx.innerHTML = x; return tx.value.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
-  };
-  async function autoFetchMoney(ids) {
-    if (!cfg.autoFetch || fetching || !/trade\.php/i.test(location.pathname)) return;
+  // Money of ongoing trades with the official Torn API (optional, off by default; allowed by the Torn script rules because
+  // it only uses api.torn.com). One request for the list at most once a minute, details only for trades that have changed.
+  let apiTr = load(KEY_APITR, {});
+  let apiTrBusy = false;
+  async function syncMoneyApi() {
+    if (!cfg.apiMoney || !(cfg.hlMoneyIn || cfg.hlMoneyOut) || !apiKey() || apiTrBusy || document.hidden) return;
     const now = Date.now();
-    const id = ids.find((i) => !fetchState[i] || now - fetchState[i].at > 120000);
-    if (!id) return;
-    const doFetch = rawFetch || (typeof window.fetch === 'function' ? window.fetch.bind(window) : null);
-    const rfc = rfcToken();
-    const info = fetchState[id] = { at: now };
-    if (!doFetch || !rfc) { info.result = 'no request token / fetch available'; return; }
-    fetching = true;
-    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const to = setTimeout(() => { if (ctl) ctl.abort(); }, 10000);
+    apiTr = load(KEY_APITR, {});
+    const mod = apiTr.mod || {};
+    const ids = Object.keys(timers).filter((k) => /^\d+$/.test(k) && timers[k].expiresAt > now);
+    if (!ids.length) return;
+    const isNew = ids.some((k) => mod[k] === undefined);
+    // After an error the pause is longer (missing access: 30 min, unless the option or the key is changed)
+    const pause = apiTr.st && apiTr.st.k === 'amAccess' ? 1800000 : apiTr.st && apiTr.st.k !== 'amOk' ? 120000 : isNew ? 15000 : 60000;
+    if (now - (apiTr.at || 0) < pause) return;
+    apiTrBusy = true;
+    apiTr.at = now; save(KEY_APITR, apiTr); // other tabs wait as well
+    let st;
     try {
-      const r = await doFetch('/trade.php?rfcv=' + encodeURIComponent(rfc), {
-        method: 'POST', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined,
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
-        body: 'step=view&ID=' + encodeURIComponent(id) + '&ajax'
-      });
-      info.status = r.status;
-      const raw = await r.text();
-      info.raw = raw.length; info.hasInTrade = /in trade/i.test(raw); info.hasAdded = /added\s*\$/i.test(raw);
-      const lines = textLines(raw);
-      info.lines = lines.length;
-      info.sample = lines.slice(0, 45).map((x) => x.slice(0, 70)).join(' | ');
-      const t = timers[id];
-      const mon = parseTradeMoney(t && t.label, lines);
-      info.result = mon ? 'received=' + mon.inAmt + ' sent=' + mon.outAmt : 'no money lines in response';
-      if (mon) setMoney(id, mon);
-    } catch (e) {
-      info.result = 'error: ' + (e && e.name ? e.name : e);
-    } finally { clearTimeout(to); fetching = false; }
-  }
-
-  // Network log (for diagnostics): trade-related requests the Torn page itself makes (URL, method, parameter names and
-  // the structure of the response, no tokens and no personal data). Helps to find where the money data comes from.
-  const netLog = [];
-  let rawFetch = null; // unwrapped fetch (own requests are not logged)
-  const NET_KEEP = /^(step|id|tradeid|action|sid)$/i;
-  function netSummary(text) {
-    try {
-      const j = JSON.parse(text);
-      if (j && typeof j === 'object') {
-        const k = (o) => Object.keys(o).slice(0, 14).join(',');
-        return 'JSON keys: ' + k(j) + (j.data && typeof j.data === 'object' ? ' | data keys: ' + k(j.data) : '');
+      const own = await ownId();
+      const list = (await apiGet('v2/user/trades?cat=ongoing&comment=TradeTimer')).trades || [];
+      const next = {};
+      ids.forEach((k) => { next[k] = mod[k] === undefined ? 0 : mod[k]; });
+      let n = 0;
+      for (const tr of list) {
+        const id = String(tr.id);
+        const m = tr.modified_at || 1;
+        if (!timers[id] || next[id] === m) continue;
+        if (++n > 10) break; // the rest follows in the next round
+        const d = (await apiGet('v2/user/' + id + '/trade?comment=TradeTimer')).trade;
+        if (!d || !Array.isArray(d.items) || !own) continue;
+        const sum = (mine) => d.items.filter((x) => x.type === 'Money' && (String(x.user_id) === String(own)) === mine)
+          .reduce((a, x) => a + ((x.details && x.details.amount) || 0), 0);
+        setMoney(id, { in: sum(false) > 0, out: sum(true) > 0 });
+        next[id] = m;
       }
-    } catch (e) { /* not JSON */ }
-    return 'text, ' + String(text).length + ' chars';
-  }
-  function logNet(method, url, body, text) {
-    const u = String(url).replace(/([?&](?:rfcv|token|key|api[_-]?key)=)[^&#]*/gi, '$1...');
-    const b = String(body || '').split('&').filter(Boolean).slice(0, 12)
-      .map((p) => { const [n, v] = p.split('='); return NET_KEEP.test(n) ? n + '=' + v : n; }).join('&');
-    netLog.push(method + ' ' + u.slice(0, 120) + (b ? ' body: ' + b.slice(0, 120) : '') + ' -> ' + netSummary(text));
-    if (netLog.length > 12) netLog.shift();
-  }
-  try {
-    const origFetch = window.fetch;
-    if (origFetch) {
-      rawFetch = origFetch.bind(window);
-      window.fetch = function (input, init) {
-        const p = origFetch.apply(this, arguments);
-        try {
-          const url = typeof input === 'string' ? input : ((input && input.url) || '');
-          const body = init && typeof init.body === 'string' ? init.body : '';
-          if (/trade/i.test(url) || /trade/i.test(body)) {
-            const method = (init && init.method) || (input && input.method) || 'GET';
-            p.then((r) => r.clone().text().then((tx) => logNet(method, url, body, tx)).catch(() => {})).catch(() => {});
-          }
-        } catch (e) { /* never break the page */ }
-        return p;
-      };
+      apiTr.mod = next;
+      apiTr.listed = list.length; apiTr.matched = list.filter((x) => timers[String(x.id)]).length;
+      st = { k: 'amOk' };
+    } catch (e) {
+      st = e.code === 16 || e.code === 7 ? { k: 'amAccess' } : e.code ? { k: 'amErr', a: e.code } : { k: 'amNet' };
     }
-    const XO = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
-    if (XO) {
-      const open = XO.open, send = XO.send;
-      XO.open = function (m, u) { this.__ttr = { m, u }; return open.apply(this, arguments); };
-      XO.send = function (body) {
-        try {
-          const meta = this.__ttr;
-          const b = typeof body === 'string' ? body : '';
-          if (meta && (/trade/i.test(meta.u) || /trade/i.test(b))) {
-            this.addEventListener('load', () => { try { logNet(meta.m, meta.u, b, this.responseText || ''); } catch (e) { /* ignore */ } });
-          }
-        } catch (e) { /* never break the page */ }
-        return send.apply(this, arguments);
-      };
-    }
-  } catch (e) { /* ignore */ }
+    apiTr.st = st; save(KEY_APITR, apiTr);
+    apiTrBusy = false;
+  }
 
   // Version check: reads @version from the script file in the GitHub repository (at most every 6 hours, retry after 1 hour)
   const verNum = (v) => String(v).split('.').map((x) => parseInt(x, 10) || 0);
@@ -734,7 +682,7 @@
     const transports = [
       // 1) normal fetch (may be blocked by the Content-Security-Policy of torn.com)
       async () => {
-        const f = rawFetch || (typeof window.fetch === 'function' ? window.fetch.bind(window) : null);
+        const f = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
         if (!f) throw new Error('no fetch');
         const r = await f(url, { cache: 'no-store' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -772,7 +720,7 @@
   let lastParse = 0;
   const viewSkip = new Set(); // single views already covered by a list timer
   function syncFromPage(id) {
-    if (viewSkip.has(id)) return;
+    if (viewSkip.has(id) || hidden[id]) return;
     const now = Date.now();
     if (now - lastParse < 5000) return;
     lastParse = now;
@@ -816,20 +764,28 @@
     #ttr-fab{width:40px;height:40px;border-radius:50%;border:1px solid #555;background:#2b2b2b;color:#fff;font-size:20px;cursor:pointer;position:fixed;z-index:2147483646;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.9}
     #ttr-badge{position:absolute;top:-4px;right:-4px;background:#d33;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;display:none}
     #ttr-panel{display:none;position:fixed;z-index:2147483646;width:270px;max-width:90vw;max-height:75vh;overflow-y:auto;overflow-anchor:none;background:#2b2b2b;border:1px solid #555;border-radius:8px;padding:10px}
-    .ttr-list{max-height:220px;overflow-y:auto;padding-right:4px}
+    #ttr-panel details[open]{padding-bottom:8px}
+    .ttr-list{margin-bottom:6px;max-height:240px;overflow-y:auto}
     #ttr-panel h4{margin:0 0 6px;font-size:13px;color:#fff}
     #ttr-panel label{display:flex;justify-content:space-between;align-items:center;margin:4px 0}
     #ttr-panel input[type=number],#ttr-panel input[type=text],#ttr-panel input[type=password]{width:80px;background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px}
     #ttr-panel button{background:#444;color:#fff;border:1px solid #666;border-radius:4px;padding:3px 8px;cursor:pointer;margin-top:4px}
-    .ttr-row{display:flex;justify-content:space-between;align-items:center;margin:3px 0;padding:3px 0;border-bottom:1px solid #3a3a3a}
+    .ttr-row{position:relative;display:flex;align-items:center;margin:4px 0;padding:5px 8px 8px 0}
+    #ttr-panel .ttr-open{flex:1;min-width:0;display:flex;align-items:center;color:inherit;text-decoration:none}
     .ttr-main{flex:1;min-width:0;margin-right:6px}
-    .ttr-time{margin:0 14px 0 10px;white-space:nowrap}
-    #ttr-panel .ttr-row button{margin:0 0 0 4px;padding:3px 9px;flex:none}
+    .ttr-name{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ttr-time{margin:0 12px 0 8px;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}
+    .ttr-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.12)}
+    .ttr-bar i{display:block;height:100%;background:#9e9e9e}
+    .ttr-hidden{justify-content:space-between;align-items:center;font-size:12px;color:#aaa;margin:4px 0}
+    .ttr-btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+    #ttr-next{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);background:#111;color:#fff;border:1px solid #555;border-radius:8px;font:bold 10px/13px Arial,sans-serif;padding:0 4px;white-space:nowrap;pointer-events:none;display:none}
+    #ttr-panel .ttr-row button{margin:0 0 0 4px;padding:5px 10px;flex:none}
     #ttr-panel select{background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px;max-width:130px}
-    .ttr-sub{font-size:10px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ttr-sub{font-size:12px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     #ttr-panel input[type=color]{width:38px;height:24px;padding:0;border:1px solid #555;border-radius:4px;background:#1b1b1b;cursor:pointer}
     #ttr-panel input.ttr-secret{-webkit-text-security:disc;text-security:disc}
-    .ttr-ver{font-size:11px;color:#aaa;margin:8px 0 2px}
+    .ttr-ver{font-size:12px;color:#aaa;margin:8px 0 2px}
     .ttr-ver .cur{padding:1px 6px;border-radius:8px}
     .ttr-ver.new .cur{background:#ff9800;color:#000;font-weight:bold}
     .ttr-ver a,#ttr-info a{color:#ffb74d}
@@ -839,21 +795,26 @@
     #ttr-panel #ttr-info-btn[aria-expanded=true]{background:#ffb74d;color:#000}
     #ttr-info{border:1px solid #555;border-radius:6px;padding:4px 8px;margin-bottom:8px;background:#232323}
     #ttr-info[hidden]{display:none}
+    #ttr-panel .ttr-tos{font-size:12px;color:#bbb;padding:0;margin:2px 0 6px}
+    #ttr-panel .ttr-tos summary{border:0;padding:3px 0;font-size:12px;font-weight:normal;color:#ffb74d}
+    .ttr-tos table{width:100%;border-collapse:collapse;background:#232323}
+    .ttr-tos th,.ttr-tos td{border:1px solid #444;padding:3px 5px;text-align:left;vertical-align:top;font-size:12px;font-weight:normal;color:#ccc}
+    .ttr-tos th{width:36%;color:#eee}
     .ttr-log{margin:6px 0;font-size:12px}
     .ttr-log ul{margin:2px 0 6px;padding-left:16px;list-style:disc}
-    .ttr-ver button{margin-left:8px;font-size:11px;padding:1px 6px}
+    .ttr-ver button{margin-left:8px;font-size:12px;padding:1px 6px}
     .ttr-ver .msg{margin-left:6px}
     .ttr-pair{display:flex;align-items:center;gap:8px}
     #ttr-diag{width:100%;box-sizing:border-box;height:90px;margin-top:4px;background:#1b1b1b;color:#eee;border:1px solid #555;font-size:10px}
     .ttr-hr{border:0;border-top:1px solid #444;margin:8px 0}
-    #ttr-panel summary{cursor:pointer;font-weight:bold;color:#fff;margin:8px 0 4px;padding:6px 0;border-top:1px solid #444;font-size:13px}
+    #ttr-panel summary{cursor:pointer;font-weight:bold;color:#fff;margin:0;padding:9px 0;border-top:1px solid #444;font-size:13px}
     #ttr-banners{position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;display:flex;flex-direction:column;gap:6px;pointer-events:none}
     .ttr-banner{pointer-events:auto;color:#fff;border-radius:8px;padding:10px 12px;font:14px/1.35 Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;justify-content:space-between;align-items:center;gap:10px}
     .ttr-banner button{background:#fff;border:0;border-radius:4px;padding:4px 10px;font-weight:bold;cursor:pointer}
     .ttr-banner a{color:#fff;text-decoration:underline}
   `;
 
-  let root, fab, badge, panel, list, banners, apiStatusEl, verEl, notifEl;
+  let root, fab, badge, nextEl, panel, list, emptyEl, hiddenEl, banners, apiStatusEl, apiMoneyEl, verEl, notifEl;
   const notifPerm = () => ('Notification' in window ? Notification.permission : 'none'); // granted | denied | default | none
   let resizeBound = false;
 
@@ -864,7 +825,18 @@
     banners = banners || el('div', { id: 'ttr-banners' });
     badge = el('span', { id: 'ttr-badge' });
     fab = el('button', { id: 'ttr-fab', title: T('fabTitle'), textContent: '\u23F3' }, [badge]);
+    nextEl = el('span', { id: 'ttr-next' });
+    fab.append(nextEl);
+    Object.keys(rowEls).forEach((k) => delete rowEls[k]);
     list = el('div', { className: 'ttr-list' });
+    emptyEl = el('div', { textContent: T('noTimers') });
+    const showHidden = el('button', { type: 'button', textContent: T('showHidden') });
+    showHidden.addEventListener('click', () => {
+      timers = load(KEY_TIMERS, timers);
+      Object.keys(hidden).forEach((k) => { if (!timers[k] && hidden[k].t) timers[k] = hidden[k].t; });
+      hidden = {}; save(KEY_HIDDEN, hidden); saveTimers(); render();
+    });
+    hiddenEl = el('div', { className: 'ttr-hidden' }, [el('span'), showHidden]);
 
     const numInput = (key, min, max) => {
       const i = el('input', { type: 'number', min, max, value: cfg[key] });
@@ -878,12 +850,15 @@
       const i = el('input', { type: 'checkbox', checked: !!cfg[key] });
       i.addEventListener('change', () => {
         cfg[key] = i.checked; saveCfg();
+        if (key === 'apiMoney') resetApiMoney();
         if (key === 'notify' && i.checked && 'Notification' in window && Notification.permission === 'default') {
           try { Notification.requestPermission(); } catch (e) { /* ignore */ }
         }
       });
       return i;
     };
+
+    const resetApiMoney = () => { apiTr = {}; save(KEY_APITR, apiTr); };
 
     // Text field that is masked with CSS (not type="password"), so password managers do not offer to save the key
     const keyInput = el('input', {
@@ -901,11 +876,13 @@
       cfg.apiKey = keyInput.value.trim(); saveCfg();
       apiBackoffUntil = 0;
       lastParse = 0; // determine the partner name again immediately
+      resetApiMoney();
     });
     ['data-lpignore', 'data-1p-ignore', 'data-bwignore', 'data-form-type'].forEach((a) => keyInput.setAttribute(a, a === 'data-form-type' ? 'other' : 'true'));
     verEl = el('div', { className: 'ttr-ver' });
-    notifEl = el('div', { style: 'font-size:11px;color:#aaa;margin:2px 0 4px' });
-    apiStatusEl = el('div', { style: 'font-size:11px;color:#aaa;margin:2px 0 4px' });
+    notifEl = el('div', { style: 'font-size:12px;color:#aaa;margin:2px 0 4px' });
+    apiMoneyEl = el('div', { style: 'font-size:12px;color:#aaa;margin:2px 0 6px' });
+    apiStatusEl = el('div', { style: 'font-size:12px;color:#aaa;margin:2px 0 4px' });
 
     const addLabel = el('input', { type: 'text', placeholder: T('name'), value: T('defaultName') });
     const addMin = el('input', { type: 'number', min: 1, max: 10080, value: cfg.durationMin });
@@ -913,7 +890,7 @@
     addBtn.addEventListener('click', () => {
       const id = 'm' + Date.now();
       const mins = Math.max(1, parseInt(addMin.value, 10) || cfg.durationMin);
-      timers[id] = { id, label: addLabel.value || 'Trade', expiresAt: Date.now() + mins * 60000, src: 'manual', warned: false };
+      timers[id] = { id, label: addLabel.value || 'Trade', expiresAt: Date.now() + mins * 60000, total: mins * 60000, src: 'manual', warned: false };
       saveTimers(); render();
     });
 
@@ -929,6 +906,7 @@
     resetBtn.addEventListener('click', () => {
       const id = currentTradeId();
       if (!id) { resetBtn.textContent = T('noTradeOpen'); setTimeout(() => (resetBtn.textContent = T('restart')), 1500); return; }
+      delete hidden[id]; save(KEY_HIDDEN, hidden);
       delete timers[id]; registerTrade(id); render();
     });
 
@@ -975,7 +953,9 @@
     panel = el('div', { id: 'ttr-panel' }, [
       el('div', { className: 'ttr-head' }, [el('h4', { textContent: T('activeTimers') }), infoBtn]),
       infoBox,
+      emptyEl,
       list,
+      hiddenEl,
       section(T('settings'), 'settingsOpen', [
         el('label', {}, [T('duration'), numInput('durationMin', 1, 10080)]),
         el('label', {}, [T('warn'), numInput('warnMin', 1, 1440)]),
@@ -985,15 +965,20 @@
         notifEl,
         el('label', {}, [T('apiKey'), keyInput]),
         apiStatusEl,
-        resetBtn,
-        diagBtn,
+        el('details', { className: 'ttr-tos', open: !apiKey() }, [
+          el('summary', { textContent: T('tosTitle') }),
+          el('table', {}, [['tosStore', 'tosStoreV'], ['tosShare', 'tosShareV'], ['tosUse', 'tosUseV'], ['tosKey', validKey(PDA_KEY) ? 'tosKeyPda' : 'tosKeyV'], ['tosLevel', 'tosLevelV']]
+            .map(([a, b]) => el('tr', {}, [el('th', { textContent: T(a) }), el('td', { textContent: T(b) })])))
+        ]),
+        el('div', { className: 'ttr-btns' }, [resetBtn, diagBtn]),
         diagBox
       ]),
       section(T('highlight'), 'hlOpen', [
         el('label', {}, [T('colGhost'), colInput('colGhost')]),
         el('label', {}, [T('moneyIn'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyIn'), colInput('colIn')])]),
         el('label', {}, [T('moneyOut'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyOut'), colInput('colOut')])]),
-        el('label', {}, [T('autoFetch'), chk('autoFetch')]),
+        el('label', {}, [T('apiMoney'), chk('apiMoney')]),
+        apiMoneyEl,
         el('label', {}, [T('colWarn'), colInput('colWarn')]),
         el('label', {}, [T('colExp'), colInput('colExp')]),
         el('label', {}, [T('colBanner'), colInput('colBanner')]),
@@ -1085,7 +1070,7 @@
     const fr = fab.getBoundingClientRect();
     const fx = fr.left;
     const fy = fr.top;
-    const w = Math.min(270, vw * 0.9);
+    const w = panel.offsetWidth; // real width including padding and border
     const left = fx + FAB / 2 < vw / 2 ? fx : fx + FAB - w;
     panel.style.left = Math.max(8, Math.min(vw - w - 8, left)) + 'px';
     panel.style.right = 'auto';
@@ -1133,34 +1118,64 @@
         const col = np === 'granted' ? '#81c784' : np === 'default' ? '#ffb74d' : '#ef9a9a';
         const sk = { granted: 'nsGranted', denied: 'nsDenied', default: 'nsDefault', none: 'nsNone' }[np];
         notifEl.append(T('notifState') + ': ', el('span', { style: 'color:' + col + ';font-weight:bold', textContent: T(sk) }));
-        const mk = (txt, fn) => { const b = el('button', { type: 'button', textContent: txt, style: 'margin-left:8px;font-size:11px;padding:1px 6px' }); b.addEventListener('click', fn); return b; };
+        const mk = (txt, fn) => { const b = el('button', { type: 'button', textContent: txt, style: 'margin-left:8px;font-size:12px;padding:1px 6px' }); b.addEventListener('click', fn); return b; };
         if (np === 'default') notifEl.append(mk(T('nsAllow'), () => { try { Promise.resolve(Notification.requestPermission()).then(() => { notifEl.dataset.k = ''; }); } catch (e) { /* ignore */ } }));
         if (np === 'granted') notifEl.append(mk(T('nsTest'), () => { try { new Notification('Torn Trade', { body: T('nsTestBody') }); } catch (e) { /* ignore */ } }));
       }
+      const am = !cfg.apiMoney || !apiKey() ? { k: 'amOff' } : !(cfg.hlMoneyIn || cfg.hlMoneyOut) ? { k: 'amHl' } : (apiTr.st || { k: 'amWait' });
+      setText(apiMoneyEl, T(am.k, am.a));
+      apiMoneyEl.style.color = am.k === 'amOk' ? '#81c784' : /^am(Access|Err|Net)$/.test(am.k) || (cfg.apiMoney && /^am(Off|Hl)$/.test(am.k)) ? '#ffb74d' : '#aaa';
       apiStatusEl.textContent = T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
-      list.textContent = '';
-      if (!ids.length) list.append(el('div', { textContent: T('noTimers') }));
-      ids.sort((a, b) => timers[a].expiresAt - timers[b].expiresAt).forEach((id) => {
-        const t = timers[id];
-        const rem = t.expiresAt - now;
-        const cls = (rem <= 0 ? 'exp' : rem <= warnMs ? 'warn' : '') + ' ' + hlClass(t);
-        const del = el('button', { textContent: '\u2715', title: T('remove') });
-        del.addEventListener('click', () => { delete timers[id]; saveTimers(); render(); });
-        const name = t.label + (t.src === 'page' ? ' \u2713' : '');
-        const mainCol = el('div', { className: 'ttr-main' }, [el('div', { textContent: name })]);
-        const icons = (isGhost(t.title) ? '\uD83D\uDC7B ' : '') + (cfg.hlMoneyIn && (money[t.id] || {}).in ? '\uD83D\uDCB0 ' : '') + (cfg.hlMoneyOut && (money[t.id] || {}).out ? '\uD83D\uDCB8 ' : '');
-        if (t.title || icons) mainCol.append(el('div', { className: 'ttr-sub', textContent: icons + (t.title || '') }));
-        list.append(el('div', { className: 'ttr-row ' + cls }, [
-          mainCol,
-          el('span', { className: 'ttr-time', textContent: rem <= 0 ? T('expired') : fmt(rem) }),
-          del
-        ]));
-      });
+      renderList(ids, now, warnMs);
     }
 
     ids.forEach((id) => { const r = timers[id].expiresAt - now; if (r <= warnMs && r > -3600000) alerts++; });
     badge.style.display = alerts ? 'block' : 'none';
     badge.textContent = alerts;
+
+    // Time of the next expiring trade on the hourglass button
+    const next = ids.map((id) => timers[id].expiresAt - now).filter((r) => r > 0).sort((a, b) => a - b)[0];
+    nextEl.style.display = next ? 'block' : 'none';
+    if (next) { nextEl.textContent = fmtShort(next); nextEl.className = next <= warnMs ? 'warn' : ''; }
+  }
+
+  // The rows stay in place and only their content is updated: rebuilding them every second could swallow a tap
+  const rowEls = {}; // timer id -> elements
+  const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+  function makeRow(id) {
+    const r = { name: el('div', { className: 'ttr-name' }), sub: el('div', { className: 'ttr-sub' }), time: el('span', { className: 'ttr-time' }), bar: el('i') };
+    const isTrade = /^\d+$/.test(id);
+    const body = el(isTrade ? 'a' : 'div', { className: 'ttr-open' }, [el('div', { className: 'ttr-main' }, [r.name, r.sub]), r.time]);
+    if (isTrade) { body.href = 'https://www.torn.com/trade.php#step=view&ID=' + id; body.title = T('openTrade'); }
+    const del = el('button', { type: 'button', textContent: '\u2715', title: T('remove') });
+    del.addEventListener('click', () => {
+      timers = load(KEY_TIMERS, timers);
+      if (isTrade && timers[id]) { hidden[id] = { ts: Date.now(), t: timers[id] }; save(KEY_HIDDEN, hidden); }
+      delete timers[id]; saveTimers(); syncBanners(); render();
+    });
+    r.row = el('div', {}, [body, del, el('div', { className: 'ttr-bar' }, [r.bar])]);
+    return r;
+  }
+  function renderList(ids, now, warnMs) {
+    Object.keys(rowEls).forEach((id) => { if (!timers[id]) { rowEls[id].row.remove(); delete rowEls[id]; } });
+    ids.sort((a, b) => timers[a].expiresAt - timers[b].expiresAt).forEach((id, i) => {
+      const t = timers[id];
+      const r = rowEls[id] || (rowEls[id] = makeRow(id));
+      const rem = t.expiresAt - now;
+      const cls = 'ttr-row ' + (rem <= 0 ? 'exp' : rem <= warnMs ? 'warn' : '') + ' ' + hlClass(t);
+      if (r.row.className !== cls) r.row.className = cls;
+      const mon = money[id] || {};
+      const icons = (isGhost(t.title) ? '\uD83D\uDC7B ' : '') + (cfg.hlMoneyIn && mon.in ? '\uD83D\uDCB0 ' : '') + (cfg.hlMoneyOut && mon.out ? '\uD83D\uDCB8 ' : '');
+      setText(r.name, t.label + (t.src === 'page' ? ' \u2713' : ''));
+      setText(r.sub, icons + (t.title || ''));
+      setText(r.time, rem <= 0 ? T('expired') : fmt(rem));
+      r.bar.style.width = Math.max(0, Math.min(100, rem / (t.total || MAX_TRADE_MS) * 100)).toFixed(1) + '%';
+      if (list.children[i] !== r.row) list.insertBefore(r.row, list.children[i] || null);
+    });
+    emptyEl.style.display = ids.length ? 'none' : 'block';
+    const n = Object.keys(hidden).length;
+    hiddenEl.style.display = n ? 'flex' : 'none';
+    if (n) setText(hiddenEl.firstChild, T('hiddenTrades', n));
   }
 
   // ---------- Alert ----------
@@ -1231,11 +1246,13 @@
     // Pick up changes from other tabs
     timers = load(KEY_TIMERS, timers);
     money = load(KEY_MONEY, money);
+    hidden = load(KEY_HIDDEN, hidden);
     cfg = Object.assign({}, cfg, load(KEY_CFG, {}));
 
     const id = currentTradeId();
     if (id) { syncFromPage(id); syncMoney(id); }
     else if (/trade\.php/i.test(location.pathname)) scanTradeList();
+    syncMoneyApi();
 
     const now = Date.now();
     const warnMs = cfg.warnMin * 60000;
@@ -1249,6 +1266,9 @@
     });
 
     if (changed) saveTimers();
+    // Removed trades are forgotten when they would have expired
+    const old = Object.keys(hidden).filter((k) => now - hidden[k].ts > MAX_TRADE_MS);
+    if (old.length) { old.forEach((k) => delete hidden[k]); save(KEY_HIDDEN, hidden); }
     // Money status of trades without a timer is dropped after 12 h (trades last 6 h at most)
     const mk = Object.keys(money).filter((k) => !timers[k] && now - (money[k].ts || 0) > 12 * 3600000);
     if (mk.length) { mk.forEach((k) => delete money[k]); save(KEY_MONEY, money); }
