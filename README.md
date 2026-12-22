@@ -6,54 +6,69 @@ Never lose a trade to the 6-hour timer again.
 
 ## Screenshots
 
-<p align="center">
-  <img src="screenshots/timer-list.png" width="300" alt="Warning banner and timer list with a purple Ghost Trade highlight">
-  <img src="screenshots/settings.png" width="300" alt="Expanded settings and manual timer sections">
-</p>
+*Numbered frames mark the area each picture is about (explained under each picture). Player names are partly obscured.*
 
-*Left: the timer list. The Ghost Trade ("GT #3") is highlighted in purple and shows the trade description under the partner name. Right: the collapsible Settings and Manual timer sections. Screenshots are from Torn PDA (English interface). Player names are partly obscured.*
-
-1. Timer list: partner, time left and trade title
-2. Hourglass button (can be dragged anywhere)
-3. Collapsible sections Settings and Manual timer
-
-On the right image: (1) timer list, (2) Settings with trade duration, warning time, alerts and API key, (3) Manual timer.
-
-### Highlighting
+**1. Timer list and collapsible sections**
 
 <p align="center">
-  <img src="screenshots/highlights-1.png" width="300" alt="Timer list with Ghost Trade (purple) and money received (green) highlights, and the Highlighting settings with colour pickers">
-  <img src="screenshots/highlights-2.png" width="300" alt="Timer list with Ghost Trade (purple), money received (green) and money sent (orange)">
+  <img src="screenshots/timer-list.png" width="300" alt="Timer list and collapsible sections">
 </p>
 
-*Ghost Trade (purple), money received (green) and money sent (orange), plus the Highlighting section where every colour can be changed. Desktop browser with Tampermonkey. Player names are partly obscured.*
+1. Timer list: partner, time left and trade title (Ghost Trade in purple, money received in green, money sent in orange)  
+2. Collapsible sections Settings, Highlighting and Manual timer  
 
-Left image: (1) highlighted timers, purple = Ghost Trade, green = money received; (2) Highlighting section with the on/off switches and a colour picker for every highlight. Right image: (1) the three highlights, with orange = money sent; (2) the colour settings.
+**2. Settings**
 
 <p align="center">
-  <img src="screenshots/read-money-auto.png" width="300" alt="Timer list with money highlights and the Highlighting section with the option Read money automatically">
+  <img src="screenshots/settings.png" width="300" alt="Settings">
 </p>
 
-*With **Read money automatically** switched on, the money status of every trade in the overview is read without opening the trades. Desktop browser with Tampermonkey. Player names are partly obscured.*
+1. Timer list  
+2. Settings: trade duration, warning time, alerts, notification status with Send test button, Torn API key, buttons Restart current trade and Copy diagnostics  
 
-(1) Money status of all listed trades, read without opening them; (2) the option **Read money automatically**.
-
-### Version check
+**3. Highlighting**
 
 <p align="center">
-  <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button in Torn PDA">
-  <img src="screenshots/version-check-update.png" width="300" alt="Version highlighted in orange with a link to the new version">
+  <img src="screenshots/highlighting.png" width="300" alt="Highlighting">
 </p>
 
-*(1) The version line at the bottom of the panel (Torn PDA, German interface). Left: installed version with the **Check for updates** button. Right: a newer version exists, so the installed version turns orange and a link to the release appears. In desktop Tampermonkey the button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. Player names are partly obscured.*
+1. Highlighting section: colour pickers for every highlight, switches for money received / money sent, option Read money automatically, Reset colours  
 
-### Notification status
+**4. Manual timer**
 
 <p align="center">
-  <img src="screenshots/notification.png" width="300" alt="Settings with the notification status and the Send test button">
+  <img src="screenshots/manual-timer.png" width="300" alt="Manual timer">
 </p>
 
-*(1) Below the Notification checkbox the script shows whether notifications are allowed, with an **Allow** button (if not asked yet) or a **Send test** button (if allowed). Desktop browser. In Torn PDA the web notification API does not exist, so "not available" is shown there; banner and sound still work.*
+1. Manual timer section: name, minutes and Add timer button  
+
+**5. Timer list with all three highlights (desktop)**
+
+<p align="center">
+  <img src="screenshots/highlights-2.png" width="300" alt="Timer list with all three highlights (desktop)">
+</p>
+
+1. Ghost Trade (purple), money received (green) and money sent (orange)  
+2. Colour settings  
+
+**6. Read money automatically (desktop)**
+
+<p align="center">
+  <img src="screenshots/read-money-auto.png" width="300" alt="Read money automatically (desktop)">
+</p>
+
+1. Money status of all listed trades, read without opening them  
+2. Option Read money automatically  
+
+**7. Version line with the Check for updates button (Torn PDA)**
+
+<p align="center">
+  <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button (Torn PDA)">
+</p>
+
+1. Installed version and button to look for a newer version  
+
+In desktop Tampermonkey the **Check for updates** button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. In Torn PDA the web notification API does not exist, so the notification status shows "not available" there; banner and sound still work.
 
 ## Features
 
