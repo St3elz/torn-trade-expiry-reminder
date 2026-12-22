@@ -85,6 +85,14 @@ Never lose a trade to the 6-hour timer again.
 1. Info symbol: opens and closes the box  
 2. Author, license, latest changes and a link to the full changelog  
 
+**10. New version available (Torn PDA)**
+
+<p align="center">
+  <img src="screenshots/version-check-update.png" width="300" alt="New version available (Torn PDA)">
+</p>
+
+1. The installed version turns orange and a link to the new version appears  
+
 In desktop Tampermonkey the **Check for updates** button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. In Torn PDA the web notification API does not exist, so the notification status shows "not available" there; banner and sound still work.
 
 ## Features
