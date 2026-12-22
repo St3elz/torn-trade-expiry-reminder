@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.14.0
+// @version      1.15.2
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -70,7 +70,8 @@
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
       notifBody: '{0} is about to expire!', notifState: 'Notifications', nsGranted: 'allowed', nsDenied: 'blocked – allow them in the browser site settings or system settings', nsDefault: 'not allowed yet', nsNone: 'not available in this browser / in Torn PDA (banner, sound and vibration still work)', nsAllow: 'Allow', nsTest: 'Send test', nsTestBody: 'Test notification – it works!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
       version: 'Version', verCheck: 'Check for updates', verChecking: 'Checking ...', verUpToDate: 'Up to date', verFailed: 'Check failed', updateAvail: 'New version available: {0}', autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
-      colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours'
+      colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours',
+      info: 'Info', author: 'Author', license: 'License', changelog: 'Changelog', fullChangelog: 'Full changelog'
     }
   };
   const T = (k, ...args) => {
@@ -148,9 +149,16 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.14.0';         // keep identical to @version in the header
+  const VERSION = '1.15.2';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
+  const REPO_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder';
+  // Shown in the "Info" section (opened with the info symbol; latest versions only, the full list is in CHANGELOG.md)
+  const CHANGES = [
+    ['1.15.2', ['The info is now opened with the \u24D8 symbol at the top of the panel.']],
+    ['1.15.1', ['The warning banner stays after a page change until you press OK or the timer is gone.', 'The hourglass button no longer jumps when pages change.', 'New Info section with author, license and changelog.']],
+    ['1.14.0', ['English only, language selector removed.']]
+  ];
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
   const KEY_NAMES = 'ttr_names_v1'; // Cache: Torn ID -> name
   const KEY_OWN = 'ttr_own_v1';     // Cache: own Torn ID (to exclude it)
@@ -557,7 +565,7 @@
       if (remaining != null && (t.src !== 'page' || t.lastRem !== remaining)) {
         const newExp = now + remaining;
         t.expiresAt = newExp; t.src = 'page'; t.lastRem = remaining;
-        t.warned = newExp - now <= cfg.warnMin * 60000 ? t.warned : false;
+        t.warned = newExp - now <= (cfg.warnMin + 1) * 60000 ? t.warned : false; // +1 min: the page only shows full minutes
         changed = true;
       }
     });
@@ -797,7 +805,7 @@
       t.expiresAt = newExp;
       t.src = 'page';
       t.lastRem = remaining;
-      t.warned = newExp - now <= cfg.warnMin * 60000 ? t.warned : false;
+      t.warned = newExp - now <= (cfg.warnMin + 1) * 60000 ? t.warned : false; // +1 min: the page only shows full minutes
     }
     saveTimers();
   }
@@ -807,7 +815,7 @@
     #ttr-root{font:13px/1.35 Arial,sans-serif;color:#eee}
     #ttr-fab{width:40px;height:40px;border-radius:50%;border:1px solid #555;background:#2b2b2b;color:#fff;font-size:20px;cursor:pointer;position:fixed;z-index:2147483646;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.9}
     #ttr-badge{position:absolute;top:-4px;right:-4px;background:#d33;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;display:none}
-    #ttr-panel{display:none;position:fixed;z-index:2147483646;width:270px;max-width:90vw;max-height:75vh;overflow-y:auto;background:#2b2b2b;border:1px solid #555;border-radius:8px;padding:10px}
+    #ttr-panel{display:none;position:fixed;z-index:2147483646;width:270px;max-width:90vw;max-height:75vh;overflow-y:auto;overflow-anchor:none;background:#2b2b2b;border:1px solid #555;border-radius:8px;padding:10px}
     .ttr-list{max-height:220px;overflow-y:auto;padding-right:4px}
     #ttr-panel h4{margin:0 0 6px;font-size:13px;color:#fff}
     #ttr-panel label{display:flex;justify-content:space-between;align-items:center;margin:4px 0}
@@ -824,7 +832,15 @@
     .ttr-ver{font-size:11px;color:#aaa;margin:8px 0 2px}
     .ttr-ver .cur{padding:1px 6px;border-radius:8px}
     .ttr-ver.new .cur{background:#ff9800;color:#000;font-weight:bold}
-    .ttr-ver a{color:#ffb74d}
+    .ttr-ver a,#ttr-info a{color:#ffb74d}
+    .ttr-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+    #ttr-panel .ttr-head h4{margin:0}
+    #ttr-panel #ttr-info-btn{width:26px;height:26px;margin:0;padding:0;border-radius:50%;font:italic bold 15px/1 Georgia,serif;flex:none}
+    #ttr-panel #ttr-info-btn[aria-expanded=true]{background:#ffb74d;color:#000}
+    #ttr-info{border:1px solid #555;border-radius:6px;padding:4px 8px;margin-bottom:8px;background:#232323}
+    #ttr-info[hidden]{display:none}
+    .ttr-log{margin:6px 0;font-size:12px}
+    .ttr-log ul{margin:2px 0 6px;padding-left:16px;list-style:disc}
     .ttr-ver button{margin-left:8px;font-size:11px;padding:1px 6px}
     .ttr-ver .msg{margin-left:6px}
     .ttr-pair{display:flex;align-items:center;gap:8px}
@@ -928,6 +944,7 @@
       saveCfg(); rebuildUI();
     });
 
+    const extLink = (href, textContent) => el('a', { href, target: '_blank', rel: 'noopener', textContent });
     // Collapsible section; its state is saved
     const section = (title, key, children) => {
       const d = el('details', { open: !!cfg[key] }, [el('summary', { textContent: title }), ...children]);
@@ -935,8 +952,29 @@
       return d;
     };
 
+    // Info box (author, license, changelog), opened with the info symbol in the panel header
+    const infoBox = el('div', { id: 'ttr-info', hidden: true }, [
+      el('label', {}, [T('author'), el('span', { textContent: 'St3elz' })]),
+      el('label', {}, [T('license'), extLink(REPO_URL + '/blob/main/LICENSE', 'MIT \u2197')]),
+      el('div', { className: 'ttr-log' }, [
+        el('b', { textContent: T('changelog') }),
+        ...CHANGES.map(([v, items]) => el('div', {}, [el('div', { textContent: v }), el('ul', {}, items.map((x) => el('li', { textContent: x })))])),
+        extLink(REPO_URL + '/blob/main/CHANGELOG.md', T('fullChangelog') + ' \u2197')
+      ])
+    ]);
+    const infoBtn = el('button', { id: 'ttr-info-btn', type: 'button', title: T('info'), textContent: 'i' });
+    infoBtn.setAttribute('aria-label', T('info'));
+    infoBtn.setAttribute('aria-expanded', 'false');
+    infoBtn.addEventListener('click', () => {
+      infoBox.hidden = !infoBox.hidden;
+      infoBtn.setAttribute('aria-expanded', String(!infoBox.hidden));
+      placePanel();
+      panel.scrollTop = 0; // keep the header in view
+    });
+
     panel = el('div', { id: 'ttr-panel' }, [
-      el('h4', { textContent: T('activeTimers') }),
+      el('div', { className: 'ttr-head' }, [el('h4', { textContent: T('activeTimers') }), infoBtn]),
+      infoBox,
       list,
       section(T('settings'), 'settingsOpen', [
         el('label', {}, [T('duration'), numInput('durationMin', 1, 10080)]),
@@ -973,7 +1011,8 @@
     let drag = null;
     let moved = false;
     fab.addEventListener('pointerdown', (e) => {
-      drag = { sx: e.clientX, sy: e.clientY, ox: parseFloat(fab.style.left) || 0, oy: parseFloat(fab.style.top) || 0 };
+      const r = fab.getBoundingClientRect();
+      drag = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top };
       moved = false;
       try { fab.setPointerCapture(e.pointerId); } catch (err) { /* not critical */ }
     });
@@ -981,18 +1020,18 @@
       if (!drag) return;
       const dx = e.clientX - drag.sx;
       const dy = e.clientY - drag.sy;
-      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved && Math.hypot(dx, dy) < 10) return; // a slightly shaky tap is not a drag
       moved = true;
-      setFabPos(drag.ox + dx, drag.oy + dy, false);
+      drag.pos = clampPos(drag.ox + dx, drag.oy + dy);
+      applyFabPos(drag.pos);
       e.preventDefault();
     });
-    const endDrag = () => {
-      if (!drag) return;
+    fab.addEventListener('pointerup', () => {
+      if (drag && drag.pos) save(KEY_POS, drag.pos);
       drag = null;
-      if (moved) setFabPos(parseFloat(fab.style.left) || 0, parseFloat(fab.style.top) || 0, true);
-    };
-    fab.addEventListener('pointerup', endDrag);
-    fab.addEventListener('pointercancel', endDrag);
+    });
+    // Interrupted by the system (page change, gesture): back to the saved position
+    fab.addEventListener('pointercancel', () => { drag = null; moved = false; applyFabPos(load(KEY_POS, null)); });
     fab.addEventListener('click', (e) => {
       if (moved) { moved = false; e.preventDefault(); return; } // it was a drag, not a tap
       panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
@@ -1005,11 +1044,9 @@
     root = el('div', { id: 'ttr-root' }, [panel, fab]);
     document.body.append(banners, root);
 
-    // Start position: saved one or bottom right; keep it on screen on resize (keyboard, rotation)
-    const startPos = () => load(KEY_POS, null) || { x: window.innerWidth - FAB - 8, y: window.innerHeight - FAB - 70 };
-    setFabPos(startPos().x, startPos().y, false);
+    applyFabPos(load(KEY_POS, null));
     if (cfg.panelOpen) { panel.style.display = 'block'; placePanel(); } // restore the open state after a reload
-    if (!resizeBound) { resizeBound = true; window.addEventListener('resize', () => setFabPos(startPos().x, startPos().y, false)); }
+    if (!resizeBound) { resizeBound = true; window.addEventListener('resize', placePanel); }
   }
 
   // Rebuild the UI (e.g. after resetting settings; panel stays open, position is kept)
@@ -1025,12 +1062,18 @@
   const KEY_POS = 'ttr_pos_v1';
   const FAB = 40;
 
-  function setFabPos(x, y, persist) {
-    const cx = Math.max(0, Math.min(window.innerWidth - FAB, x));
-    const cy = Math.max(0, Math.min(window.innerHeight - FAB, y));
-    fab.style.left = cx + 'px'; fab.style.top = cy + 'px';
-    fab.style.right = 'auto'; fab.style.bottom = 'auto';
-    if (persist) save(KEY_POS, { x: cx, y: cy });
+  const clampPos = (x, y) => ({
+    x: Math.max(0, Math.min(window.innerWidth - FAB, x)),
+    y: Math.max(0, Math.min(window.innerHeight - FAB, y))
+  });
+  // The browser itself keeps the button on screen (CSS min). The saved position is only changed by dragging,
+  // so a window that is briefly smaller while a page loads can no longer move the button.
+  function applyFabPos(pos) {
+    const ok = pos && isFinite(pos.x) && isFinite(pos.y);
+    fab.style.left = ok ? 'min(' + pos.x + 'px, calc(100% - ' + FAB + 'px))' : 'auto';
+    fab.style.top = ok ? 'min(' + pos.y + 'px, calc(100% - ' + FAB + 'px))' : 'auto';
+    fab.style.right = ok ? 'auto' : '8px';
+    fab.style.bottom = ok ? 'auto' : '70px';
     placePanel();
   }
 
@@ -1039,8 +1082,9 @@
     if (!panel || panel.style.display !== 'block') return;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const fx = parseFloat(fab.style.left) || 0;
-    const fy = parseFloat(fab.style.top) || 0;
+    const fr = fab.getBoundingClientRect();
+    const fx = fr.left;
+    const fy = fr.top;
     const w = Math.min(270, vw * 0.9);
     const left = fx + FAB / 2 < vw / 2 ? fx : fx + FAB - w;
     panel.style.left = Math.max(8, Math.min(vw - w - 8, left)) + 'px';
@@ -1145,12 +1189,15 @@
     const box = el('div', { className: 'ttr-banner ' + hlClass(t), id: 'ttr-b-' + t.id }, [
       el('div', {}, [msg, document.createElement('br'), link]), ok
     ]);
-    ok.addEventListener('click', () => box.remove());
+    ok.addEventListener('click', () => {
+      timers = load(KEY_TIMERS, timers);
+      if (timers[t.id]) { timers[t.id].ack = true; saveTimers(); } // remembered, so it stays closed after a reload
+      box.remove();
+    });
     banners.append(box);
   }
 
   function fireAlert(t) {
-    showBanner(t);
     if (cfg.sound) beep();
     if (cfg.vibrate && navigator.vibrate) { try { navigator.vibrate([300, 150, 300]); } catch (e) { /* ignore */ } }
     if (cfg.notify && 'Notification' in window && Notification.permission === 'granted') {
@@ -1158,11 +1205,19 @@
     }
   }
 
+  // A banner stays (also after a page change or reload) until it is confirmed with OK or its timer is gone
+  function syncBanners() {
+    const open = (t) => !!t && t.warned && !t.ack;
+    [...banners.children].forEach((b) => { if (!open(timers[b.id.slice('ttr-b-'.length)])) b.remove(); });
+    Object.keys(timers).forEach((id) => { if (open(timers[id])) showBanner(timers[id]); });
+  }
+
   function updateBannerText() {
     const now = Date.now();
     Object.keys(timers).forEach((id) => {
       const m = document.getElementById('ttr-msg-' + id);
       if (!m) return;
+      m.closest('.ttr-banner').className = 'ttr-banner ' + hlClass(timers[id]);
       const rem = timers[id].expiresAt - now;
       const nm = timers[id].label + (timers[id].title ? ' (' + timers[id].title + ')' : '');
       m.textContent = rem > 0
@@ -1190,13 +1245,14 @@
       const t = timers[k];
       const rem = t.expiresAt - now;
       if (rem <= -3600000) { delete timers[k]; changed = true; return; } // clean up 1 h after expiry
-      if (rem <= warnMs && !t.warned) { t.warned = true; changed = true; fireAlert(t); }
+      if (rem <= warnMs && !t.warned) { t.warned = true; t.ack = false; changed = true; fireAlert(t); }
     });
 
     if (changed) saveTimers();
     // Money status of trades without a timer is dropped after 12 h (trades last 6 h at most)
     const mk = Object.keys(money).filter((k) => !timers[k] && now - (money[k].ts || 0) > 12 * 3600000);
     if (mk.length) { mk.forEach((k) => delete money[k]); save(KEY_MONEY, money); }
+    syncBanners();
     updateBannerText();
     render();
   }

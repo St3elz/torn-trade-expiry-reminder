@@ -68,6 +68,23 @@ Never lose a trade to the 6-hour timer again.
 
 1. Installed version and button to look for a newer version  
 
+**8. Warning banner (Torn PDA)**
+
+<p align="center">
+  <img src="screenshots/banner.png" width="300" alt="Warning banner (Torn PDA)">
+</p>
+
+1. Banner with partner, trade title, remaining time, link to the trade and OK button. It uses the colour of the highlight (here purple for a Ghost Trade) and stays until you press OK or the timer is gone  
+
+**9. Info box**
+
+<p align="center">
+  <img src="screenshots/info.png" width="300" alt="Info box">
+</p>
+
+1. Info symbol: opens and closes the box  
+2. Author, license, latest changes and a link to the full changelog  
+
 In desktop Tampermonkey the **Check for updates** button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. In Torn PDA the web notification API does not exist, so the notification status shows "not available" there; banner and sound still work.
 
 ## Features
@@ -83,6 +100,7 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 - **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
 - Floating hourglass button that you can **drag anywhere**, so it does not cover the chat send button. The position is saved.
 - Collapsible **Settings**, **Highlighting** and **Manual timer** sections (handy on a phone).
+- **Info box**, opened with the info symbol (i) at the top right of the panel: author, license and the latest changes.
 
 ## What it does not do
 
@@ -107,7 +125,7 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 
 1. Open the Trade page. The script reads the **Current Trades** list and creates a timer for each trade. A check mark next to a name means the time was read from the page.
 2. Tap the hourglass button to see all timers, sorted by remaining time. Orange means inside the warning window, red means expired. Use the ✕ to remove a timer.
-3. When a trade enters the warning window, a banner appears on whatever Torn page you are on. Tap **Open trade** in the banner to jump to it.
+3. When a trade enters the warning window, a banner appears on whatever Torn page you are on. Tap **Open trade** in the banner to jump to it. The banner stays, also when you change or reload the page, until you press OK or the timer is gone.
 4. If you open a trade directly, a timer is only created when the page shows a countdown, so completed trades are never added.
 5. **Manual timer:** open the *Manual timer* section, enter a name and minutes, then press *Add timer*.
 
@@ -124,7 +142,7 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 | Restart current trade | Resets the timer of the trade you have open. |
 | Copy diagnostics | Copies a short snapshot of the page structure. Useful for bug reports. |
 
-*Settings* and *Manual timer* start collapsed. Tap a heading to open or close it; the state is remembered.
+All sections start collapsed. Tap a heading to open or close it; the state is remembered.
 
 ## API usage (optional)
 

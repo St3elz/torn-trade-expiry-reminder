@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.15.2] - 2026-12-22
+
+### Changed
+- The info (author, license, changelog) is now opened with an info symbol at the top right of the panel instead of a collapsible section at the bottom.
+
+## [1.15.1] - 2026-12-22
+
+### Added
+- **Info** section in the panel with author, license (MIT) and the latest changes, plus a link to the full changelog.
+
+### Fixed
+- The warning banner no longer disappears when the page changes or is reloaded. It stays until you press OK or the timer is gone. A confirmed banner stays closed.
+- The hourglass button no longer jumps when pages change. Its saved position is now only changed by dragging, and a slightly shaky tap no longer counts as a drag.
+
 ## [1.14.0]
 - The German interface and the language selector were removed. The script is English only. Old language settings are ignored.
 
