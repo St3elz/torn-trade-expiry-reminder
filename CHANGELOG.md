@@ -11,6 +11,9 @@ All notable changes to this project are documented in this file.
 - Optional **Read money via API**: reads the money of your ongoing trades with the official Torn API, without opening them. Off by default, needs a key with Limited Access.
 - Overview of the API key usage (storage, sharing, purpose, access level) below the key field.
 
+### Documentation
+- New screenshots of all functions with demo data.
+
 ## [1.16.1] - 2026-12-22
 
 ### Changed

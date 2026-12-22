@@ -6,83 +6,91 @@ Never lose a trade to the 6-hour timer again.
 
 ## Screenshots
 
-*Numbered frames mark the area each picture is about (explained under each picture). Player names are partly obscured.*
+*The pictures show the script with demo data. Numbered frames mark the area each picture is about.*
 
-**1. Timer list and collapsible sections**
-
-<p align="center">
-  <img src="screenshots/timer-list.png" width="300" alt="Timer list and collapsible sections">
-</p>
-
-1. Timer list: partner, time left and trade title (Ghost Trade in purple, money received in green, money sent in orange)  
-2. Collapsible sections Settings, Highlighting and Manual timer  
-
-**2. Settings**
+### 1. Timer list
 
 <p align="center">
-  <img src="screenshots/settings.png" width="300" alt="Settings">
+  <img src="screenshots/timer-list.png" width="330" alt="Timer list">
 </p>
 
-1. Timer list  
-2. Settings: trade duration, warning time, alerts, notification status with Send test button, Torn API key, buttons Restart current trade and Copy diagnostics  
+1. Timers with partner, trade title, remaining time and a bar for the time left. Purple = Ghost Trade, green = money received, orange = money sent. Tap a timer to open the trade.
+2. Collapsible sections Settings, Highlighting and Manual timer.
+3. Hourglass button: opens the list, shows the time until the next trade expires and can be dragged anywhere.
 
-**3. Highlighting**
+### 2. Settings
 
 <p align="center">
-  <img src="screenshots/highlighting.png" width="300" alt="Highlighting">
+  <img src="screenshots/settings.png" width="330" alt="Settings">
 </p>
 
-1. Highlighting section: colour pickers for every highlight, switches for money received / money sent, Reset colours  
+1. Trade duration and warning time.
+2. Alerts: sound, vibration and notification, with the notification status and a Send test button.
+3. Torn API key (optional) with an overview of how the key is used.
+4. Restart the timer of the open trade, copy diagnostics for bug reports.
 
-**4. Manual timer**
+### 3. Highlighting
 
 <p align="center">
-  <img src="screenshots/manual-timer.png" width="300" alt="Manual timer">
+  <img src="screenshots/highlighting.png" width="330" alt="Highlighting">
 </p>
 
-1. Manual timer section: name, minutes and Add timer button  
+1. Highlighted timers.
+2. Colours for Ghost Trade, money received and money sent; the money highlights can be switched on and off.
+3. Read money via API: reads the money of your ongoing trades with the official Torn API (off by default, Limited Access key).
+4. Colours for warning, expired and banner, and Reset colours.
 
-**5. Timer list with all three highlights (desktop)**
+### 4. Manual timer
 
 <p align="center">
-  <img src="screenshots/highlights-2.png" width="300" alt="Timer list with all three highlights (desktop)">
+  <img src="screenshots/manual-timer.png" width="330" alt="Manual timer">
 </p>
 
-1. Ghost Trade (purple), money received (green) and money sent (orange)  
-2. Colour settings  
+1. Enter a name and minutes, then press Add timer.
+2. The new timer in the list.
 
-**6. Version line with the Check for updates button (Torn PDA)**
+### 5. Removing trades
 
 <p align="center">
-  <img src="screenshots/version-check.png" width="300" alt="Version line with the Check for updates button (Torn PDA)">
+  <img src="screenshots/removed-trades.png" width="330" alt="Removing trades">
 </p>
 
-1. Installed version and button to look for a newer version  
+1. The X removes a trade from the list. It stays removed.
+2. Show again brings removed trades back.
 
-**7. Warning banner (Torn PDA)**
+### 6. Warning banner
 
 <p align="center">
-  <img src="screenshots/banner.png" width="300" alt="Warning banner (Torn PDA)">
+  <img src="screenshots/banner.png" width="420" alt="Warning banner">
 </p>
 
-1. Banner with partner, trade title, remaining time, link to the trade and OK button. It uses the colour of the highlight (here purple for a Ghost Trade) and stays until you press OK or the timer is gone  
+1. The banner shows partner, trade title and remaining time, with a link to the trade. It stays until you press OK or the timer is gone.
+2. In the warning window the time on the hourglass turns orange, the red badge shows the number of urgent trades.
 
-**8. Info box**
+### 7. Info box
 
 <p align="center">
-  <img src="screenshots/info.png" width="300" alt="Info box">
+  <img src="screenshots/info.png" width="330" alt="Info box">
 </p>
 
-1. Info symbol: opens and closes the box  
-2. Author, license, latest changes and a link to the full changelog  
+1. Info symbol: opens and closes the box.
+2. Author, license, latest changes and a link to the full changelog.
 
-**9. New version available (Torn PDA)**
+### 8. Version check (Torn PDA)
 
 <p align="center">
-  <img src="screenshots/version-check-update.png" width="300" alt="New version available (Torn PDA)">
+  <img src="screenshots/version-check.png" width="330" alt="Version check (Torn PDA)">
 </p>
 
-1. The installed version turns orange and a link to the new version appears  
+1. Installed version and button to look for a newer version.
+
+### 9. New version available (Torn PDA)
+
+<p align="center">
+  <img src="screenshots/version-check-update.png" width="330" alt="New version available (Torn PDA)">
+</p>
+
+1. The installed version turns orange and a link to the new version appears (the version numbers are examples).
 
 In desktop Tampermonkey the **Check for updates** button is not shown (torn.com blocks the request); Tampermonkey updates the script itself via `@updateURL`. In Torn PDA the web notification API does not exist, so the notification status shows "not available" there; banner and sound still work.
 
