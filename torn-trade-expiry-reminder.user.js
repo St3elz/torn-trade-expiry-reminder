@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.13.2
+// @version      1.13.4
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @description:de  Erinnert dich, wenn ein aktueller Trade bald ausläuft. Laufzeit und Vorwarnzeit sind frei einstellbar. Funktioniert in Tampermonkey und Torn PDA.
 // @match        https://www.torn.com/*
@@ -70,7 +70,7 @@
       restart: 'Aktuellen Trade neu starten', noTradeOpen: 'Kein Trade geöffnet', diag: 'Diagnose kopieren',
       addTimer: 'Timer hinzufügen', name: 'Name', minutes: 'Minuten', defaultName: 'Trade',
       bannerSoon: '{0} läuft in {1} ab!', bannerGone: '{0} ist abgelaufen!', openTrade: 'Trade öffnen',
-      notifBody: '{0} läuft bald ab!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}',
+      notifBody: '{0} läuft bald ab!', notifState: 'Benachrichtigungen', nsGranted: 'erlaubt', nsDenied: 'blockiert – in den Website-Einstellungen des Browsers bzw. in den Systemeinstellungen erlauben', nsDefault: 'noch nicht erlaubt', nsNone: 'in diesem Browser/in Torn PDA nicht verfügbar (Banner, Ton und Vibration funktionieren weiterhin)', nsAllow: 'Erlauben', nsTest: 'Test senden', nsTestBody: 'Testbenachrichtigung – es funktioniert!', playerFallback: 'Spieler [{0}]', tradeFallback: 'Trade #{0}',
       version: 'Version', verCheck: 'Nach Update suchen', verChecking: 'Prüfe …', verUpToDate: 'Aktuell', verFailed: 'Prüfung fehlgeschlagen', updateAvail: 'Neue Version verfügbar: {0}', autoFetch: 'Geld automatisch lesen', highlight: 'Hervorhebung', moneyIn: 'Geld erhalten', moneyOut: 'Geld gesendet', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warnung', colExp: 'Abgelaufen', colBanner: 'Banner', resetColors: 'Farben zurücksetzen'
     },
@@ -85,7 +85,7 @@
       restart: 'Restart current trade', noTradeOpen: 'No trade open', diag: 'Copy diagnostics',
       addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
-      notifBody: '{0} is about to expire!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
+      notifBody: '{0} is about to expire!', notifState: 'Notifications', nsGranted: 'allowed', nsDenied: 'blocked – allow them in the browser site settings or system settings', nsDefault: 'not allowed yet', nsNone: 'not available in this browser / in Torn PDA (banner, sound and vibration still work)', nsAllow: 'Allow', nsTest: 'Send test', nsTestBody: 'Test notification – it works!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
       version: 'Version', verCheck: 'Check for updates', verChecking: 'Checking ...', verUpToDate: 'Up to date', verFailed: 'Check failed', updateAvail: 'New version available: {0}', autoFetch: 'Read money automatically', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours'
     }
@@ -169,7 +169,7 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.13.2';         // keep identical to @version in the header
+  const VERSION = '1.13.4';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
@@ -459,7 +459,11 @@
     else { const bx = document.querySelector('#trade-container'); out.push(bx ? clean(bx) : '(no #trade-container)'); }
     let tpD = null; try { tpD = partnerFromTradePage(); } catch (e) { /* ignore */ }
     out.push('Partner from trade page: ' + (tpD ? tpD.name + (tpD.xid ? ' [' + tpD.xid + ']' : '') : '-'));
-    out.push('Script version: ' + VERSION + ' | latest known: ' + (verInfo.latest || '-') + (verInfo.err ? ' | last check failed: ' + verInfo.err : ''));
+    out.push('Notifications: ' + notifPerm() + ' | Script version: ' + VERSION + ' | latest known: ' + (verInfo.latest || '-') + (verInfo.err ? ' | last check failed: ' + verInfo.err : ''));
+    // Which Torn PDA bridge functions exist here? (tells whether PDA offers anything for notifications)
+    let pdaNames = [];
+    try { pdaNames = Object.getOwnPropertyNames(window).filter((k) => /^PDA_|flutter_inappwebview|^__PDA/i.test(k)); } catch (e) { /* ignore */ }
+    out.push('Notification API: ' + ('Notification' in window ? 'yes' : 'no') + ' | PDA globals: ' + (pdaNames.join(', ') || 'none'));
     out.push('--- Money detection (open trade) ---');
     const pm = parseTradeMoney('');
     out.push('Own name: "' + ownName() + '" | ' + (pm ? 'received=' + pm.inAmt + ' sent=' + pm.outAmt : 'no money lines found'));
@@ -854,7 +858,8 @@
     .ttr-banner a{color:#fff;text-decoration:underline}
   `;
 
-  let root, fab, badge, panel, list, banners, apiStatusEl, verEl;
+  let root, fab, badge, panel, list, banners, apiStatusEl, verEl, notifEl;
+  const notifPerm = () => ('Notification' in window ? Notification.permission : 'none'); // granted | denied | default | none
   let resizeBound = false;
 
   function buildUI() {
@@ -904,6 +909,7 @@
     });
     ['data-lpignore', 'data-1p-ignore', 'data-bwignore', 'data-form-type'].forEach((a) => keyInput.setAttribute(a, a === 'data-form-type' ? 'other' : 'true'));
     verEl = el('div', { className: 'ttr-ver' });
+    notifEl = el('div', { style: 'font-size:11px;color:#aaa;margin:2px 0 4px' });
     apiStatusEl = el('div', { style: 'font-size:11px;color:#aaa;margin:2px 0 4px' });
 
     const addLabel = el('input', { type: 'text', placeholder: T('name'), value: T('defaultName') });
@@ -964,6 +970,7 @@
         el('label', {}, [T('sound'), chk('sound')]),
         el('label', {}, [T('vibrate'), chk('vibrate')]),
         el('label', {}, [T('notify'), chk('notify')]),
+        notifEl,
         el('label', {}, [T('apiKey'), keyInput]),
         apiStatusEl,
         resetBtn,
@@ -1100,6 +1107,17 @@
         if (msgK) verEl.append(el('span', { className: 'msg', textContent: T(msgK) }));
         if (msgK === 'verFailed') verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: 'GitHub \u2197' })]));
         if (upd) verEl.append(el('div', {}, [el('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener', textContent: T('updateAvail', latest) })]));
+      }
+      const np = notifPerm(), nkey = np + '|' + cfg.lang;
+      if (notifEl.dataset.k !== nkey) {
+        notifEl.dataset.k = nkey;
+        notifEl.textContent = '';
+        const col = np === 'granted' ? '#81c784' : np === 'default' ? '#ffb74d' : '#ef9a9a';
+        const sk = { granted: 'nsGranted', denied: 'nsDenied', default: 'nsDefault', none: 'nsNone' }[np];
+        notifEl.append(T('notifState') + ': ', el('span', { style: 'color:' + col + ';font-weight:bold', textContent: T(sk) }));
+        const mk = (txt, fn) => { const b = el('button', { type: 'button', textContent: txt, style: 'margin-left:8px;font-size:11px;padding:1px 6px' }); b.addEventListener('click', fn); return b; };
+        if (np === 'default') notifEl.append(mk(T('nsAllow'), () => { try { Promise.resolve(Notification.requestPermission()).then(() => { notifEl.dataset.k = ''; }); } catch (e) { /* ignore */ } }));
+        if (np === 'granted') notifEl.append(mk(T('nsTest'), () => { try { new Notification('Torn Trade', { body: T('nsTestBody') }); } catch (e) { /* ignore */ } }));
       }
       apiStatusEl.textContent = T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
       list.textContent = '';

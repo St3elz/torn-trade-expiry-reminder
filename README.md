@@ -98,7 +98,7 @@ Left image: (1) highlighted timers, purple = Ghost Trade, green = money received
 | Language | Automatic, Deutsch or English. |
 | Trade duration (min) | Fallback length (default 360) used only if no countdown can be read. |
 | Warn before (min) | How long before expiry you get warned (default 10). |
-| Sound / Vibration / Notification | Switch each alert on or off. |
+| Sound / Vibration / Notification | Switch each alert on or off. Below the checkbox the script shows whether notifications are allowed (allowed / blocked / not allowed yet / not available). With "not allowed yet" there is an Allow button, with "allowed" a Send test button. |
 | Torn API key | Optional, see below. |
 | Restart current trade | Resets the timer of the trade you have open. |
 | Copy diagnostics | Copies a short snapshot of the page structure. Useful for bug reports. |

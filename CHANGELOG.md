@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.13.4]
+- Diagnostics now list whether the Notification API exists and which `PDA_*` bridge functions are available, to find out whether Torn PDA offers a native notification handler.
+
+## [1.13.3]
+- New: the Settings show whether notifications are allowed (allowed / blocked / not allowed yet / not available in this browser or Torn PDA), with an **Allow** button and a **Send test** button.
+- The diagnostics list the notification state.
+
 ## [1.13.2]
 - The "Check for updates" button is now shown only in Torn PDA. On desktop Tampermonkey it is hidden, because torn.com blocks the request; Tampermonkey's own update check (`@updateURL`) is used there.
 
