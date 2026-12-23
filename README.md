@@ -26,7 +26,7 @@ Never lose a trade to the 6-hour timer again.
 
 1. Trade duration and warning time.
 2. Alerts: sound, vibration and notification, with the notification status and a Send test button.
-3. Torn API key (optional) with an overview of how the key is used.
+3. Torn API key (optional) with the overview of the API key usage.
 4. Restart the timer of the open trade, copy diagnostics for bug reports.
 
 ### 3. Highlighting
@@ -162,15 +162,15 @@ If you add an API key (Torn PDA fills it in automatically), the script uses it t
 - For names only basic profile data is requested: your own ID and the partner's name.
 - Optional: with "Read money via API" (Highlighting section, off by default) the script reads the money of your ongoing trades with the official Torn API, without opening them. This needs a key with Limited Access. The list is checked at most once a minute while Torn is visible, details are only requested for trades that have changed.
 - The key is stored locally in your browser (`localStorage` on torn.com) and is only sent to `api.torn.com`.
-- Names are cached locally to keep API calls low. After an API error the script pauses lookups for 60 seconds.
+- Names are cached locally to keep API calls low. If Torn rejects a key (incorrect, paused or disabled), the script removes it and stops using it. After other API errors it pauses all requests, from 60 seconds up to 1 hour depending on the error.
 
 | API key usage | |
 | --- | --- |
-| Data storage | Only locally in your browser: player names, timers, money status |
+| Data storage | Only locally (in your browser): player names, your own ID, timers, money status |
 | Data sharing | Nobody |
-| Purpose of use | Player names. Only if "Read money via API" is on: money in your ongoing trades |
-| Key storage & sharing | Stored locally / not shared, only sent to api.torn.com. In Torn PDA the app supplies the key |
-| Key access level | Public for names, Limited Access for money via API |
+| Purpose of use | Other: show the names of your trade partners. Only if "Read money via API" is on: show whether money is in your ongoing trades |
+| Key storage & sharing | Stored only locally, used only for automation / not shared. Torn PDA: not stored (supplied by the app) / not shared |
+| Key access level | Public. Limited only for "Read money via API" |
 
 If you are not comfortable with this, leave the key empty.
 

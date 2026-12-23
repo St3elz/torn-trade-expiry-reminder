@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.17.1] - 2026-12-23
+
+### Changed
+- API key usage: the overview below the key field is now always visible and uses the categories of the Torn API terms.
+
+### Fixed
+- A key that Torn rejects (incorrect, paused or disabled) is now removed and no longer used. Before, the script kept trying it.
+- After API errors the pause now applies to all pages and tabs and depends on the error.
+- The script kept a second copy of the API key in the browser storage, in Torn PDA as well. This copy is no longer created and an existing one is deleted.
+
 ## [1.17.0] - 2026-12-23
 
 ### Security

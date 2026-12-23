@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.17.0
+// @version      1.17.1
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -67,7 +67,7 @@
       notify: 'Notification', apiKey: 'Torn API key', apiKeyPhPda: 'PDA: automatic', apiKeyPh: '16 characters',
       nameLookup: 'Name lookup: {0}',
       stReady: 'ready', stNoKey: 'No API key (name taken from the page)', stOk: 'API OK',
-      stErr: 'API error {0}', stBadKey: 'API error {0} (invalid key)', stUnreach: 'API unreachable',
+      stErr: 'API error {0}', stRemoved: 'the key was rejected (API error {0}) and has been removed. Please enter a valid key.', stPdaBad: 'the key from Torn PDA was rejected (API error {0}) and is not used.', stUnreach: 'API unreachable',
       restart: 'Restart current trade', noTradeOpen: 'No trade open', diag: 'Copy diagnostics',
       addTimer: 'Add timer', name: 'Name', minutes: 'Minutes', defaultName: 'Trade',
       bannerSoon: '{0} expires in {1}!', bannerGone: '{0} has expired!', openTrade: 'Open trade',
@@ -75,7 +75,7 @@
       version: 'Version', verCheck: 'Check for updates', verChecking: 'Checking ...', verUpToDate: 'Up to date', verFailed: 'Check failed', updateAvail: 'New version available: {0}', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours',
       apiMoney: 'Read money via API', amOff: 'Needs a Torn API key with Limited Access.', amHl: 'Switch on "Money received" or "Money sent" first.', amWait: 'Money via API: waiting', amOk: 'Money via API: OK', amAccess: 'Money via API: this key is not allowed to read trades. Limited Access is required.', amErr: 'Money via API: error {0}', amNet: 'Money via API: unreachable',
-      tosTitle: 'API key usage', tosStore: 'Data storage', tosStoreV: 'Only locally in this browser: player names, timers, money status', tosShare: 'Data sharing', tosShareV: 'Nobody', tosUse: 'Purpose of use', tosUseV: 'Player names. Only if "Read money via API" is on: money in your ongoing trades', tosKey: 'Key storage & sharing', tosKeyV: 'Stored locally / not shared, only sent to api.torn.com', tosKeyPda: 'Supplied by Torn PDA, not stored by the script / not shared, only sent to api.torn.com', tosLevel: 'Key access level', tosLevelV: 'Public for names, Limited Access for money via API',
+      tosTitle: 'API key usage', tosStore: 'Data storage', tosStoreV: 'Only locally (in this browser): player names, your own ID, timers, money status', tosShare: 'Data sharing', tosShareV: 'Nobody', tosUse: 'Purpose of use', tosUseV: 'Other: show the names of your trade partners. Only if "Read money via API" is on: show whether money is in your ongoing trades', tosKey: 'Key storage & sharing', tosKeyV: 'Stored only locally, used only for automation / not shared', tosKeyPda: 'Not stored (supplied by Torn PDA) / not shared', tosLevel: 'Key access level', tosLevelV: 'Public. Limited only for "Read money via API"',
       hiddenTrades: '{0} removed from the list', showHidden: 'Show again', info: 'Info', author: 'Author', license: 'License', changelog: 'Changelog', fullChangelog: 'Full changelog'
     }
   };
@@ -156,47 +156,80 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.17.0';         // keep identical to @version in the header
+  const VERSION = '1.17.1';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const REPO_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder';
   // Shown in the "Info" section (opened with the info symbol; latest versions only, the full list is in CHANGELOG.md)
   const CHANGES = [
+    ['1.17.1', ['API: rejected keys are removed, longer pauses after errors, key usage always visible.']],
     ['1.17.0', ['Optional: read the money of your trades with the official Torn API (Limited Access key, off by default).', 'Overview of the API key usage below the key field.', 'Fixed: the diagnostics could contain the API key.']],
-    ['1.16.1', ['The coloured rows extend beyond the X button.']],
-    ['1.16.0', ['Money is no longer read in the background (Torn script rules). It is read when you open a trade.', 'Tap a timer to open the trade.', 'The hourglass shows the time of the next trade.', 'Removed trades stay removed, "Show again" brings them back.', 'Larger text and a bar for the remaining time.']]
+    ['1.16.1', ['The coloured rows extend beyond the X button.']]
   ];
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
   const KEY_NAMES = 'ttr_names_v1'; // Cache: Torn ID -> name
   const KEY_OWN = 'ttr_own_v1';     // Cache: own Torn ID (to exclude it)
   const PDA_KEY = '###PDA-APIKEY###'; // Torn PDA replaces this placeholder with your API key automatically
   const validKey = (k) => /^[a-zA-Z0-9]{16}$/.test(k || '');
-  const apiKey = () => (validKey(PDA_KEY) ? PDA_KEY : (validKey(cfg.apiKey) ? cfg.apiKey : ''));
+  const KEY_BAD = 'ttr_badkey_v1';     // { fp, code, at }: key rejected by the API, it is not used any more
+  const KEY_PAUSE = 'ttr_apipause_v1'; // no API requests before this time (applies to all pages and tabs)
+  // Short checksum to recognise a key without storing it a second time
+  const keyFp = (k) => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; return 'f' + h.toString(36); };
+  const BAD_KEY_CODES = [2, 10, 13, 18]; // incorrect key, owner in federal jail, owner inactive, key paused
+  function apiKey() {
+    const k = validKey(PDA_KEY) ? PDA_KEY : (validKey(cfg.apiKey) ? cfg.apiKey : '');
+    if (!k) return '';
+    const bad = load(KEY_BAD, null);
+    // An incorrect key stays blocked until another one is entered, the other reasons are checked again after 6 hours
+    if (bad && bad.fp === keyFp(k) && (bad.code === 2 || Date.now() - bad.at < 21600000)) return '';
+    return k;
+  }
+  // Torn asks to remove invalid or disabled keys: repeated requests with them can lead to an IP ban
+  function rejectKey(key, code) {
+    save(KEY_BAD, { fp: keyFp(key), code, at: Date.now() });
+    try { localStorage.removeItem(KEY_OWN); } catch (e) { /* ignore */ }
+    if (cfg.apiKey === key) { cfg.apiKey = ''; saveCfg(); }
+  }
+  { // Versions up to 1.17.0 kept a copy of the key next to the own ID
+    const o = load(KEY_OWN, null);
+    if (o && validKey(o.k)) { try { localStorage.removeItem(KEY_OWN); } catch (e) { /* ignore */ } }
+  }
 
   let apiStatus = null; // { k: translation key, a: argument }
-  let apiBackoffUntil = 0;
 
-  // Single request
+  // Single request. All API requests go through here.
   async function apiGet(path) {
     const key = apiKey();
-    if (!key) { apiStatus = { k: 'stNoKey' }; throw new Error('nokey'); }
-    const r = await fetch('https://api.torn.com/' + path + (path.includes('?') ? '&' : '?') + 'key=' + key);
-    const j = await r.json();
-    if (j && j.error) { const e = new Error('api' + j.error.code); e.code = j.error.code; throw e; }
+    if (!key) { if (!load(KEY_BAD, null)) apiStatus = { k: 'stNoKey' }; throw new Error('nokey'); }
+    if (Date.now() < load(KEY_PAUSE, 0)) throw new Error('backoff');
+    const pause = (ms) => save(KEY_PAUSE, Date.now() + ms);
+    let j;
+    try {
+      const r = await fetch('https://api.torn.com/' + path + (path.includes('?') ? '&' : '?') + 'comment=TradeTimer&key=' + key);
+      j = await r.json();
+    } catch (e) { pause(60000); throw e; }
+    if (j && j.error) {
+      const c = j.error.code;
+      if (BAD_KEY_CODES.includes(c)) rejectKey(key, c);
+      else if (c === 8) pause(1800000); // IP blocked for a short time
+      else if (c === 14) pause(3600000); // daily limit reached
+      else if (c === 9 || c === 24) pause(600000); // API switched off or closed
+      else if (c === 5 || c === 17 || c === 0 || c === 12) pause(90000); // too many requests, server error
+      const e = new Error('api' + c); e.code = c; throw e;
+    }
     return j;
   }
 
-  // Tries several paths in turn (API v1, then v2) and pauses for 60 s after a failure
+  // API v1 first; v2 only if the selection does not exist there
   async function apiTry(paths) {
-    if (Date.now() < apiBackoffUntil) throw new Error('backoff');
     let last = null;
     for (const p of paths) {
       try { const j = await apiGet(p); apiStatus = { k: 'stOk' }; return j; }
-      catch (e) { last = e; if (e.message === 'nokey' || e.code === 2) break; }
+      catch (e) { last = e; if (![3, 4, 23].includes(e.code)) break; }
     }
-    if (last && last.message !== 'nokey') {
-      apiBackoffUntil = Date.now() + 60000;
-      apiStatus = last.code ? { k: last.code === 2 ? 'stBadKey' : 'stErr', a: last.code } : { k: 'stUnreach' };
+    if (last && last.message !== 'nokey' && last.message !== 'backoff') {
+      if (last.code && !BAD_KEY_CODES.includes(last.code) && Date.now() >= load(KEY_PAUSE, 0)) save(KEY_PAUSE, Date.now() + 60000);
+      apiStatus = last.code ? { k: 'stErr', a: last.code } : { k: 'stUnreach' };
     }
     throw last || new Error('api');
   }
@@ -213,10 +246,10 @@
   async function ownId() {
     const key = apiKey();
     const c = load(KEY_OWN, null);
-    if (c && c.k === key && c.id) return c.id;
+    if (c && key && c.k === keyFp(key) && c.id) return c.id;
     const j = await apiTry(['user/?selections=basic', 'v2/user/basic']);
     const id = j && (j.player_id || (j.profile && j.profile.id));
-    if (id) { save(KEY_OWN, { k: key, id: String(id) }); return String(id); }
+    if (id) { save(KEY_OWN, { k: keyFp(key), id: String(id) }); return String(id); }
     return null;
   }
 
@@ -636,7 +669,7 @@
     let st;
     try {
       const own = await ownId();
-      const list = (await apiGet('v2/user/trades?cat=ongoing&comment=TradeTimer')).trades || [];
+      const list = (await apiGet('v2/user/trades?cat=ongoing')).trades || [];
       const next = {};
       ids.forEach((k) => { next[k] = mod[k] === undefined ? 0 : mod[k]; });
       let n = 0;
@@ -645,7 +678,7 @@
         const m = tr.modified_at || 1;
         if (!timers[id] || next[id] === m) continue;
         if (++n > 10) break; // the rest follows in the next round
-        const d = (await apiGet('v2/user/' + id + '/trade?comment=TradeTimer')).trade;
+        const d = (await apiGet('v2/user/' + id + '/trade')).trade;
         if (!d || !Array.isArray(d.items) || !own) continue;
         const sum = (mine) => d.items.filter((x) => x.type === 'Money' && (String(x.user_id) === String(own)) === mine)
           .reduce((a, x) => a + ((x.details && x.details.amount) || 0), 0);
@@ -656,7 +689,7 @@
       apiTr.listed = list.length; apiTr.matched = list.filter((x) => timers[String(x.id)]).length;
       st = { k: 'amOk' };
     } catch (e) {
-      st = e.code === 16 || e.code === 7 ? { k: 'amAccess' } : e.code ? { k: 'amErr', a: e.code } : { k: 'amNet' };
+      st = e.message === 'backoff' || e.message === 'nokey' ? apiTr.st : e.code === 16 || e.code === 7 ? { k: 'amAccess' } : e.code ? { k: 'amErr', a: e.code } : { k: 'amNet' };
     }
     apiTr.st = st; save(KEY_APITR, apiTr);
     apiTrBusy = false;
@@ -796,7 +829,7 @@
     #ttr-info{border:1px solid #555;border-radius:6px;padding:4px 8px;margin-bottom:8px;background:#232323}
     #ttr-info[hidden]{display:none}
     #ttr-panel .ttr-tos{font-size:12px;color:#bbb;padding:0;margin:2px 0 6px}
-    #ttr-panel .ttr-tos summary{border:0;padding:3px 0;font-size:12px;font-weight:normal;color:#ffb74d}
+    .ttr-tos b{display:block;padding:3px 0;color:#ffb74d}
     .ttr-tos table{width:100%;border-collapse:collapse;background:#232323}
     .ttr-tos th,.ttr-tos td{border:1px solid #444;padding:3px 5px;text-align:left;vertical-align:top;font-size:12px;font-weight:normal;color:#ccc}
     .ttr-tos th{width:36%;color:#eee}
@@ -814,7 +847,7 @@
     .ttr-banner a{color:#fff;text-decoration:underline}
   `;
 
-  let root, fab, badge, nextEl, panel, list, emptyEl, hiddenEl, banners, apiStatusEl, apiMoneyEl, verEl, notifEl;
+  let root, fab, badge, nextEl, panel, list, emptyEl, hiddenEl, banners, apiStatusEl, apiKeyEl, apiMoneyEl, verEl, notifEl;
   const notifPerm = () => ('Notification' in window ? Notification.permission : 'none'); // granted | denied | default | none
   let resizeBound = false;
 
@@ -872,9 +905,11 @@
       value: cfg.apiKey || '',
       disabled: validKey(PDA_KEY)
     });
+    apiKeyEl = keyInput;
     keyInput.addEventListener('change', () => {
       cfg.apiKey = keyInput.value.trim(); saveCfg();
-      apiBackoffUntil = 0;
+      try { localStorage.removeItem(KEY_BAD); localStorage.removeItem(KEY_OWN); } catch (e) { /* ignore */ }
+      apiStatus = null;
       lastParse = 0; // determine the partner name again immediately
       resetApiMoney();
     });
@@ -965,8 +1000,8 @@
         notifEl,
         el('label', {}, [T('apiKey'), keyInput]),
         apiStatusEl,
-        el('details', { className: 'ttr-tos', open: !apiKey() }, [
-          el('summary', { textContent: T('tosTitle') }),
+        el('div', { className: 'ttr-tos' }, [
+          el('b', { textContent: T('tosTitle') }),
           el('table', {}, [['tosStore', 'tosStoreV'], ['tosShare', 'tosShareV'], ['tosUse', 'tosUseV'], ['tosKey', validKey(PDA_KEY) ? 'tosKeyPda' : 'tosKeyV'], ['tosLevel', 'tosLevelV']]
             .map(([a, b]) => el('tr', {}, [el('th', { textContent: T(a) }), el('td', { textContent: T(b) })])))
         ]),
@@ -1125,7 +1160,10 @@
       const am = !cfg.apiMoney || !apiKey() ? { k: 'amOff' } : !(cfg.hlMoneyIn || cfg.hlMoneyOut) ? { k: 'amHl' } : (apiTr.st || { k: 'amWait' });
       setText(apiMoneyEl, T(am.k, am.a));
       apiMoneyEl.style.color = am.k === 'amOk' ? '#81c784' : /^am(Access|Err|Net)$/.test(am.k) || (cfg.apiMoney && /^am(Off|Hl)$/.test(am.k)) ? '#ffb74d' : '#aaa';
-      apiStatusEl.textContent = T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
+      const bad = !apiKey() && load(KEY_BAD, null);
+      if (apiKeyEl !== document.activeElement && apiKeyEl.value !== (cfg.apiKey || '')) apiKeyEl.value = cfg.apiKey || '';
+      apiStatusEl.style.color = bad ? '#ef9a9a' : '#aaa';
+      apiStatusEl.textContent = bad ? T('apiKey') + ': ' + T(validKey(PDA_KEY) ? 'stPdaBad' : 'stRemoved', bad.code) : T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
       renderList(ids, now, warnMs);
     }
 
