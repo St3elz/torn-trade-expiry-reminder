@@ -2,7 +2,7 @@
 // @name         Torn Trade Expiry Reminder
 // @namespace    https://www.torn.com/
 // @author       St3elz
-// @version      1.17.1
+// @version      1.19.0
 // @description  Reminds you when a current trade is about to expire. Duration and warning time are configurable. Works in Tampermonkey and Torn PDA.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -33,6 +33,7 @@
     hlOpen: false,       // "Highlighting" section expanded?
     hlMoneyIn: false,    // highlight trades where money was received
     hlMoneyOut: false,   // highlight trades where money was sent
+    hlPage: false,       // colour the current trades on Torn's trade overview as well
     apiMoney: false,     // read the money of ongoing trades with the official Torn API (Limited Access key)
     colGhost: '#ab47bc', // Ghost Trade / GT
     colIn: '#43a047',    // money received
@@ -74,7 +75,7 @@
       notifBody: '{0} is about to expire!', notifState: 'Notifications', nsGranted: 'allowed', nsDenied: 'blocked – allow them in the browser site settings or system settings', nsDefault: 'not allowed yet', nsNone: 'not available in this browser / in Torn PDA (banner, sound and vibration still work)', nsAllow: 'Allow', nsTest: 'Send test', nsTestBody: 'Test notification – it works!', playerFallback: 'Player [{0}]', tradeFallback: 'Trade #{0}',
       version: 'Version', verCheck: 'Check for updates', verChecking: 'Checking ...', verUpToDate: 'Up to date', verFailed: 'Check failed', updateAvail: 'New version available: {0}', highlight: 'Highlighting', moneyIn: 'Money received', moneyOut: 'Money sent', colGhost: 'Ghost Trade (GT)',
       colWarn: 'Warning', colExp: 'Expired', colBanner: 'Banner', resetColors: 'Reset colours',
-      apiMoney: 'Read money via API', amOff: 'Needs a Torn API key with Limited Access.', amHl: 'Switch on "Money received" or "Money sent" first.', amWait: 'Money via API: waiting', amOk: 'Money via API: OK', amAccess: 'Money via API: this key is not allowed to read trades. Limited Access is required.', amErr: 'Money via API: error {0}', amNet: 'Money via API: unreachable',
+      hlPage: 'Colour the trade overview', apiMoney: 'Read money via API', amOff: 'Needs a Torn API key with Limited Access.', amHl: 'Switch on "Money received" or "Money sent" first.', amWait: 'Money via API: waiting', amOk: 'Money via API: OK', amAccess: 'Money via API: this key is not allowed to read trades. Limited Access is required.', amErr: 'Money via API: error {0}', amNet: 'Money via API: unreachable',
       tosTitle: 'API key usage', tosStore: 'Data storage', tosStoreV: 'Only locally (in this browser): player names, your own ID, timers, money status', tosShare: 'Data sharing', tosShareV: 'Nobody', tosUse: 'Purpose of use', tosUseV: 'Other: show the names of your trade partners. Only if "Read money via API" is on: show whether money is in your ongoing trades', tosKey: 'Key storage & sharing', tosKeyV: 'Stored only locally, used only for automation / not shared', tosKeyPda: 'Not stored (supplied by Torn PDA) / not shared', tosLevel: 'Key access level', tosLevelV: 'Public. Limited only for "Read money via API"',
       hiddenTrades: '{0} removed from the list', showHidden: 'Show again', info: 'Info', author: 'Author', license: 'License', changelog: 'Changelog', fullChangelog: 'Full changelog'
     }
@@ -156,15 +157,15 @@
   }
 
   // ---------- Partner detection (Torn ID -> name via the Torn API) ----------
-  const VERSION = '1.17.1';         // keep identical to @version in the header
+  const VERSION = '1.19.0';         // keep identical to @version in the header
   const VERSION_URL = 'https://raw.githubusercontent.com/st3elz/torn-trade-expiry-reminder/main/torn-trade-expiry-reminder.user.js';
   const RELEASES_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder/releases/latest';
   const REPO_URL = 'https://github.com/st3elz/torn-trade-expiry-reminder';
   // Shown in the "Info" section (opened with the info symbol; latest versions only, the full list is in CHANGELOG.md)
   const CHANGES = [
-    ['1.17.1', ['API: rejected keys are removed, longer pauses after errors, key usage always visible.']],
-    ['1.17.0', ['Optional: read the money of your trades with the official Torn API (Limited Access key, off by default).', 'Overview of the API key usage below the key field.', 'Fixed: the diagnostics could contain the API key.']],
-    ['1.16.1', ['The coloured rows extend beyond the X button.']]
+    ['1.19.0', ['New look: each timer row empties as time runs out, a ring on the button shows the next trade, larger controls.']],
+    ['1.18.1', ['Fixed: money added later was not always recognised via the API.']],
+    ['1.18.0', ['Optional: colour the trades on the trade overview as well (Highlighting section).']]
   ];
   const KEY_VER = 'ttr_ver_v1';     // { at, latest }: result of the last version check
   const KEY_NAMES = 'ttr_names_v1'; // Cache: Torn ID -> name
@@ -290,13 +291,28 @@
     return { own, found };
   }
 
-  // Single trade view: the partner is the name after "For" in the trade area (your own side comes first).
+  // Single trade view: "Trade between A & B" names both players, the headings below it are your side, "For", the partner's side.
+  // The headings are read from the page structure: Torn PDA hides "For", so it is missing in the visible text.
   function partnerFromTradePage() {
     const box = document.querySelector('#trade-container');
     if (!box) return null;
-    const lines = (box.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean);
-    const fi = lines.findIndex((l) => /^for$/i.test(l));
-    const name = fi >= 0 ? lines[fi + 1] : '';
+    const heads = [...box.querySelectorAll('.title-black')].map((e) => (e.textContent || '').replace(/\s+/g, ' ').trim());
+    const tb = heads.map((h) => h.match(/^trade between (\S+) & (\S+)$/i)).find(Boolean);
+    let name = '';
+    if (tb) {
+      const low = (x) => x.toLowerCase();
+      const both = [tb[1], tb[2]];
+      const isPlayer = (h) => both.some((b) => low(b) === low(h));
+      const forAt = heads.findIndex((h) => /^for$/i.test(h));
+      const after = forAt >= 0 ? heads.slice(forAt + 1).find(isPlayer) : '';
+      const me = ownName() || heads.find(isPlayer) || ''; // your own side is shown first
+      name = both.find((b) => (after ? low(b) === low(after) : me && isPlayer(me) && low(b) !== low(me))) || '';
+    }
+    if (!name) {
+      const lines = (box.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean);
+      const fi = lines.findIndex((l) => /^for$/i.test(l));
+      name = fi >= 0 ? lines[fi + 1] : '';
+    }
     if (!name || name.length > 30 || /\s/.test(name)) return null;
     let xid = null;
     box.querySelectorAll('a[href*="XID="]').forEach((a) => {
@@ -331,9 +347,9 @@
       timers = load(KEY_TIMERS, timers);
       const t = timers[tradeId];
       if (!t) return;
-      const dup = Object.keys(timers).find((k) => k !== tradeId && timers[k].fromList &&
+      const dup = Object.keys(timers).find((k) => /^p/.test(k) && timers[k].fromList && // only entries without a trade ID: several trades with one partner are normal
         ((xid && timers[k].partnerId === xid) || (!xid && String(timers[k].label).toLowerCase() === label.toLowerCase())));
-      if (dup && !t.fromList) { delete timers[tradeId]; viewSkip.add(tradeId); saveTimers(); return; }
+      if (dup) { delete timers[dup]; saveTimers(); } // the entry with the trade ID replaces it
       const fin = !!name || !!pageName; // a name from the trade page ("For <name>") is exact
       if ((xid && t.partnerId !== xid) || t.label !== label || t.nameFinal !== fin) {
         if (xid) t.partnerId = xid;
@@ -443,6 +459,29 @@
     return '';
   }
 
+  // Colours the current trades on Torn's own overview (display only). A transparent layer lies on top of each row,
+  // because parts of the row have their own background; it does not catch taps.
+  function colourOverview() {
+    const on = cfg.hlPage && /trade\.php/i.test(location.pathname) && !currentTradeId();
+    const keep = new Set();
+    if (on) (tradeRows() || []).forEach((row) => {
+      const id = rowTradeId(row);
+      const cls = hlClass({ id, title: rowTitle(row) });
+      if (!cls) return;
+      let o = [...row.children].find((e) => e.classList.contains('ttr-page-hl'));
+      if (!o) {
+        if (getComputedStyle(row).position === 'static') row.style.position = 'relative';
+        o = el('span', { className: 'ttr-page-hl' });
+        o.setAttribute('aria-hidden', 'true');
+        row.append(o);
+      }
+      const c = 'ttr-page-hl ' + cls;
+      if (o.className !== c) o.className = c;
+      keep.add(o);
+    });
+    document.querySelectorAll('.ttr-page-hl').forEach((o) => { if (!keep.has(o)) o.remove(); });
+  }
+
   // Colours (configurable in the settings)
   const hexOk = (v) => /^#[0-9a-f]{6}$/i.test(v || '');
   const colOf = (k) => (hexOk(cfg[k]) ? cfg[k] : DEFAULTS[k]);
@@ -452,15 +491,18 @@
   function applyColors() {
     let st = document.getElementById('ttr-colors');
     if (!st) { st = el('style', { id: 'ttr-colors' }); document.head.append(st); }
+    // Dark or white text, whichever is easier to read on the colour
+    const onCol = (h) => { const [r, g, b] = rgbOf(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.22 ? '#17181a' : '#fff'; };
     const hl = (cls, c) =>
-      '.ttr-row.' + cls + '{background:' + rgba(c, 0.22) + ';border-left:3px solid ' + c + ';padding-left:5px}' +
-      '.ttr-row.' + cls + ' .ttr-sub{color:' + lighten(c, 0.6) + ';font-weight:bold}' +
-      '.ttr-row.' + cls + ' .ttr-bar i{background:' + c + '}' +
-      '.ttr-banner.' + cls + '{background:' + c + '}.ttr-banner.' + cls + ' button{color:' + c + '}';
+      '.ttr-page-hl.' + cls + '{background:' + rgba(c, 0.25) + ';border-left:4px solid ' + c + '}' +
+      '.ttr-row.' + cls + '{background:' + rgba(c, 0.14) + ';box-shadow:inset 4px 0 0 ' + c + '}' +
+      '.ttr-row.' + cls + ' .ttr-sub{color:' + lighten(c, 0.7) + '}' +
+      '.ttr-row.' + cls + ' .ttr-bar i{background:' + rgba(c, 0.36) + '}' +
+      '.ttr-banner.' + cls + '{background:' + c + ';color:' + onCol(c) + '}';
     st.textContent =
-      '.ttr-row.warn{color:' + colOf('colWarn') + '}.ttr-row.exp{color:' + colOf('colExp') + '}' +
-      '#ttr-next.warn{background:' + colOf('colWarn') + ';color:#000}' +
-      '.ttr-banner{background:' + colOf('colBanner') + '}.ttr-banner button{color:' + colOf('colBanner') + '}' +
+      '.ttr-row.warn .ttr-time{color:' + colOf('colWarn') + '}.ttr-row.exp .ttr-time{color:' + lighten(colOf('colExp'), 0.25) + '}' +
+      '#ttr-fab.warn{--ring:' + colOf('colWarn') + '}#ttr-next.warn{background:' + colOf('colWarn') + ';color:' + onCol(colOf('colWarn')) + '}' +
+      '.ttr-banner{background:' + colOf('colBanner') + ';color:' + onCol(colOf('colBanner')) + '}' +
       hl('hl-out', colOf('colOut')) + hl('hl-in', colOf('colIn')) + hl('hl-gt', colOf('colGhost'));
   }
 
@@ -498,6 +540,15 @@
     const pm = parseTradeMoney('');
     out.push('Own name: "' + ownName() + '" | ' + (pm ? 'received=' + pm.inAmt + ' sent=' + pm.outAmt : 'no money lines found'));
     out.push('Money via API: ' + (cfg.apiMoney ? 'on' : 'off') + ' | status=' + JSON.stringify(apiTr.st || null) + ' | ongoing trades=' + (apiTr.listed === undefined ? '-' : apiTr.listed) + ' | matching timers=' + (apiTr.matched === undefined ? '-' : apiTr.matched));
+    const ago = (x) => (x ? Math.round((Date.now() - x) / 1000) + ' s ago' : '-');
+    out.push('API round: started ' + ago(apiTr.at) + ', finished ' + ago(apiTr.done) + ' | highlight received=' + !!cfg.hlMoneyIn + ' sent=' + !!cfg.hlMoneyOut);
+    Object.keys(timers).forEach((k) => {
+      const m = money[k];
+      out.push('Timer ' + k + ': money ' + (m ? 'received=' + !!m.in + ' sent=' + !!m.out + ' (' + ago(m.ts) + ')' : 'none') + ' | API ' + (((apiTr.chk || {})[k]) ? 'read ' + ago(apiTr.chk[k].at) + ' (' + apiTr.chk[k].info + ')' : 'not read') + ' | class=' + (hlClass(timers[k]) || '-'));
+    });
+    out.push('Colour the trade overview: ' + (cfg.hlPage ? 'on' : 'off') + ' | current trades found=' + (tradeRows() || []).length + ' | coloured=' + document.querySelectorAll('.ttr-page-hl').length);
+    out.push('--- Button position (last changes) ---');
+    load(KEY_POSLOG, []).forEach((l) => out.push(l));
     out.push('--- Text of the trade area ---');
     out.push(((document.querySelector('#trade-container') || {}).innerText || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40).join('\n'));
     out.push('--- Text (start) ---');
@@ -629,15 +680,24 @@
 
   // Money flags from the open trade; stored on the timer of this trade (kept when you return to the overview)
   let lastMoney = 0;
+  let moneyView = null; // { id, at, old }: trade that is open; old = text of the trade shown before
   function syncMoney(id) {
     const now = Date.now();
+    const shown = (document.querySelector('#trade-container') || {}).innerText || '';
+    if (!moneyView || moneyView.id !== id) moneyView = { id, at: now, old: moneyView ? shown : null };
+    // Right after switching from one trade to another the page still shows the previous one
+    if (moneyView.old !== null && shown === moneyView.old && now - moneyView.at < 5000) return;
+    moneyView.old = null;
     if (now - lastMoney < 3000) return;
     lastMoney = now;
     const t = timers[id];
     let mon = null;
     try { mon = parseTradeMoney(t && t.label); } catch (e) { /* ignore */ }
     if (!mon) return; // money lines not loaded (yet): keep the old status
-    setMoney(id, mon);
+    if (setMoney(id, mon) && cfg.apiMoney) { // changed: let the API confirm it in the next round
+      apiTr = load(KEY_APITR, {});
+      if (apiTr.mod) { delete apiTr.mod[id]; save(KEY_APITR, apiTr); }
+    }
   }
 
   function setMoney(id, mon) {
@@ -646,7 +706,9 @@
     if (!!old.in !== mon.in || !!old.out !== mon.out) {
       money[id] = { in: mon.in, out: mon.out, ts: Date.now() };
       save(KEY_MONEY, money);
+      return true;
     }
+    return false;
   }
 
   // Money of ongoing trades with the official Torn API (optional, off by default; allowed by the Torn script rules because
@@ -660,9 +722,12 @@
     const mod = apiTr.mod || {};
     const ids = Object.keys(timers).filter((k) => /^\d+$/.test(k) && timers[k].expiresAt > now);
     if (!ids.length) return;
-    const isNew = ids.some((k) => mod[k] === undefined);
+    const isNew = ids.some((k) => !mod[k]);
+    const onTrades = /trade\.php/i.test(location.pathname);
     // After an error the pause is longer (missing access: 30 min, unless the option or the key is changed)
-    const pause = apiTr.st && apiTr.st.k === 'amAccess' ? 1800000 : apiTr.st && apiTr.st.k !== 'amOk' ? 120000 : isNew ? 15000 : 60000;
+    // A round that was cut off by a page change (at > done) is repeated after 8 s. On the trade page: every 30 s (the API caches for 30 s).
+    const pause = apiTr.st && apiTr.st.k === 'amAccess' ? 1800000 : apiTr.st && apiTr.st.k !== 'amOk' ? 120000
+      : (apiTr.at || 0) > (apiTr.done || 0) ? 8000 : isNew ? 15000 : onTrades ? 30000 : 60000;
     if (now - (apiTr.at || 0) < pause) return;
     apiTrBusy = true;
     apiTr.at = now; save(KEY_APITR, apiTr); // other tabs wait as well
@@ -676,22 +741,31 @@
       for (const tr of list) {
         const id = String(tr.id);
         const m = tr.modified_at || 1;
-        if (!timers[id] || next[id] === m) continue;
+        if (!timers[id]) continue;
+        // Read again: trade changed; once more in the next round, because the API can still deliver the old content right after a change;
+        // on the trade page once a minute
+        const c = (apiTr.chk || {})[id] || {};
+        const age = Date.now() - (c.at || 0);
+        if (next[id] === m && !(c.again && age > 25000) && !(onTrades && age > 55000)) continue;
         if (++n > 10) break; // the rest follows in the next round
-        const d = (await apiGet('v2/user/' + id + '/trade')).trade;
+        const d = (await apiGet('v2/user/' + id + '/trade?timestamp=' + Math.floor(Date.now() / 1000))).trade; // timestamp = not from the cache
         if (!d || !Array.isArray(d.items) || !own) continue;
         const sum = (mine) => d.items.filter((x) => x.type === 'Money' && (String(x.user_id) === String(own)) === mine)
           .reduce((a, x) => a + ((x.details && x.details.amount) || 0), 0);
         setMoney(id, { in: sum(false) > 0, out: sum(true) > 0 });
+        const what = (mine) => [...new Set(d.items.filter((x) => (String(x.user_id) === String(own)) === mine).map((x) => x.type))].join('+') || 'nothing';
+        apiTr.chk = Object.assign({}, apiTr.chk, { [id]: { at: Date.now(), again: next[id] !== m, info: 'you: ' + what(true) + ', partner: ' + what(false) } });
         next[id] = m;
+        apiTr.mod = Object.assign({}, mod, next); save(KEY_APITR, apiTr); // keep each result, even if the page changes now
       }
       apiTr.mod = next;
+      Object.keys(apiTr.chk || {}).forEach((k) => { if (next[k] === undefined) delete apiTr.chk[k]; });
       apiTr.listed = list.length; apiTr.matched = list.filter((x) => timers[String(x.id)]).length;
       st = { k: 'amOk' };
     } catch (e) {
       st = e.message === 'backoff' || e.message === 'nokey' ? apiTr.st : e.code === 16 || e.code === 7 ? { k: 'amAccess' } : e.code ? { k: 'amErr', a: e.code } : { k: 'amNet' };
     }
-    apiTr.st = st; save(KEY_APITR, apiTr);
+    apiTr.st = st; apiTr.done = Date.now(); save(KEY_APITR, apiTr);
     apiTrBusy = false;
   }
 
@@ -751,9 +825,13 @@
   }
 
   let lastParse = 0;
-  const viewSkip = new Set(); // single views already covered by a list timer
+  // The finished view of a trade: money lines are shown. Not the pages for adding money or items and not a page that is still loading.
+  const tradeViewShown = () => {
+    const step = (location.hash.match(/step=([a-z]+)/i) || [])[1];
+    return (!step || /^(log)?view$/i.test(step)) && /\bin trade\b/i.test((document.querySelector('#trade-container') || {}).innerText || '');
+  };
   function syncFromPage(id) {
-    if (viewSkip.has(id) || hidden[id]) return;
+    if (hidden[id]) return;
     const now = Date.now();
     if (now - lastParse < 5000) return;
     lastParse = now;
@@ -761,10 +839,10 @@
     const remaining = parseExpiryFromPage();
     let t = timers[id];
     if (remaining == null) {
-      // No countdown = completed/cancelled trade (or page not loaded yet)
-      if (t && !t.fromList) {
+      // The view of the trade without a countdown = completed/cancelled
+      if (t && !t.fromList && tradeViewShown()) {
         t.noCd = (t.noCd || 0) + 1;
-        if (t.noCd >= 3 || t.src !== 'page') delete timers[id];
+        if (t.noCd >= 3) delete timers[id];
         saveTimers();
       }
       return;
@@ -793,63 +871,118 @@
 
   // ---------- UI ----------
   const css = `
-    #ttr-root{font:13px/1.35 Arial,sans-serif;color:#eee}
-    #ttr-fab{width:40px;height:40px;border-radius:50%;border:1px solid #555;background:#2b2b2b;color:#fff;font-size:20px;cursor:pointer;position:fixed;z-index:2147483646;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.9}
-    #ttr-badge{position:absolute;top:-4px;right:-4px;background:#d33;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;display:none}
-    #ttr-panel{display:none;position:fixed;z-index:2147483646;width:270px;max-width:90vw;max-height:75vh;overflow-y:auto;overflow-anchor:none;background:#2b2b2b;border:1px solid #555;border-radius:8px;padding:10px}
-    #ttr-panel details[open]{padding-bottom:8px}
-    .ttr-list{margin-bottom:6px;max-height:240px;overflow-y:auto}
-    #ttr-panel h4{margin:0 0 6px;font-size:13px;color:#fff}
-    #ttr-panel label{display:flex;justify-content:space-between;align-items:center;margin:4px 0}
-    #ttr-panel input[type=number],#ttr-panel input[type=text],#ttr-panel input[type=password]{width:80px;background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px}
-    #ttr-panel button{background:#444;color:#fff;border:1px solid #666;border-radius:4px;padding:3px 8px;cursor:pointer;margin-top:4px}
-    .ttr-row{position:relative;display:flex;align-items:center;margin:4px 0;padding:5px 8px 8px 0}
-    #ttr-panel .ttr-open{flex:1;min-width:0;display:flex;align-items:center;color:inherit;text-decoration:none}
-    .ttr-main{flex:1;min-width:0;margin-right:6px}
-    .ttr-name{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .ttr-time{margin:0 12px 0 8px;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}
-    .ttr-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.12)}
-    .ttr-bar i{display:block;height:100%;background:#9e9e9e}
-    .ttr-hidden{justify-content:space-between;align-items:center;font-size:12px;color:#aaa;margin:4px 0}
-    .ttr-btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
-    #ttr-next{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);background:#111;color:#fff;border:1px solid #555;border-radius:8px;font:bold 10px/13px Arial,sans-serif;padding:0 4px;white-space:nowrap;pointer-events:none;display:none}
-    #ttr-panel .ttr-row button{margin:0 0 0 4px;padding:5px 10px;flex:none}
-    #ttr-panel select{background:#1b1b1b;color:#eee;border:1px solid #555;border-radius:4px;padding:2px 4px;max-width:130px}
-    .ttr-sub{font-size:12px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    #ttr-panel input[type=color]{width:38px;height:24px;padding:0;border:1px solid #555;border-radius:4px;background:#1b1b1b;cursor:pointer}
-    #ttr-panel input.ttr-secret{-webkit-text-security:disc;text-security:disc}
-    .ttr-ver{font-size:12px;color:#aaa;margin:8px 0 2px}
-    .ttr-ver .cur{padding:1px 6px;border-radius:8px}
-    .ttr-ver.new .cur{background:#ff9800;color:#000;font-weight:bold}
-    .ttr-ver a,#ttr-info a{color:#ffb74d}
-    .ttr-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-    #ttr-panel .ttr-head h4{margin:0}
-    #ttr-panel #ttr-info-btn{width:26px;height:26px;margin:0;padding:0;border-radius:50%;font:italic bold 15px/1 Georgia,serif;flex:none}
-    #ttr-panel #ttr-info-btn[aria-expanded=true]{background:#ffb74d;color:#000}
-    #ttr-info{border:1px solid #555;border-radius:6px;padding:4px 8px;margin-bottom:8px;background:#232323}
+    #ttr-root,#ttr-banners{--bg:#26282b;--up:#34373c;--well:#1c1e20;--line:#3f4349;--tx:#f1f2f3;--mut:#adb2b9;--sand:#e9b65c;
+      font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--tx);text-align:left;-webkit-text-size-adjust:100%}
+    #ttr-root *,#ttr-banners *{box-sizing:border-box;text-shadow:none;text-transform:none;letter-spacing:normal;float:none}
+    #ttr-panel button,#ttr-panel input,#ttr-banners button{box-shadow:none}
+    #ttr-panel button:hover{border-color:#7a7f87}
+    #ttr-panel .ttr-row button:hover{opacity:1}
+    #ttr-root :focus-visible,#ttr-banners :focus-visible{outline:2px solid var(--sand);outline-offset:2px}
+
+    /* Hourglass button: the ring empties with the next trade */
+    #ttr-fab{--p:0%;--ring:var(--sand);width:44px;height:44px;margin:0;padding:0;border:0;border-radius:50%;display:block;cursor:pointer;position:fixed;z-index:2147483646;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+      background:conic-gradient(var(--ring) var(--p),#4a4e55 0);box-shadow:0 2px 8px rgba(0,0,0,.45)}
+    #ttr-fab::before{content:"";position:absolute;left:3px;top:3px;right:3px;bottom:3px;border-radius:50%;background:var(--bg)}
+    #ttr-fab svg{position:absolute;left:12px;top:9px;width:20px;height:22px;pointer-events:none}
+    #ttr-badge{position:absolute;top:-4px;right:-5px;min-width:18px;background:#d8393b;color:#fff;border-radius:9px;font:600 11px/18px -apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding:0 5px;display:none}
+    #ttr-next{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);background:var(--well);color:var(--tx);border-radius:7px;font:600 11px/15px -apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums;padding:0 5px;white-space:nowrap;pointer-events:none;display:none}
+
+    #ttr-panel{display:none;position:fixed;z-index:2147483646;width:304px;max-width:calc(100vw - 16px);max-height:75vh;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 10px 32px rgba(0,0,0,.5);scrollbar-width:thin;scrollbar-color:#555a61 transparent}
+    .ttr-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+    #ttr-panel .ttr-head h4{margin:0;padding:0;font-size:16px;font-weight:600;line-height:1.3;color:var(--tx)}
+    #ttr-panel #ttr-info-btn{width:30px;height:30px;margin:0;padding:0;border-radius:50%;background:transparent;border:1px solid var(--line);color:var(--mut);font:italic 600 16px/1 Georgia,serif;flex:none}
+    #ttr-panel #ttr-info-btn[aria-expanded=true]{background:var(--sand);border-color:var(--sand);color:#1c1e20}
+
+    /* Timers: the row itself is the time that is left */
+    .ttr-list{max-height:270px;overflow-y:auto;margin-bottom:10px}
+    .ttr-row{position:relative;display:flex;align-items:stretch;min-height:52px;margin:0 0 4px;border-radius:6px;overflow:hidden;background:#2f3236}
+    .ttr-row:last-child{margin-bottom:0}
+    .ttr-bar{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none}
+    .ttr-bar i{display:block;height:100%;background:#43474d;transition:width .6s linear}
+    #ttr-panel .ttr-open{position:relative;z-index:1;flex:1;min-width:0;display:flex;align-items:center;padding:6px 0 6px 12px;color:inherit;text-decoration:none}
+    .ttr-main{flex:1;min-width:0;margin-right:8px}
+    .ttr-name{font-size:14px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ttr-sub{font-size:12px;line-height:1.35;color:#c3c7cd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ttr-sub:empty{display:none}
+    .ttr-time{font-size:18px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+    #ttr-panel .ttr-row button{position:relative;z-index:1;flex:none;width:40px;margin:0;padding:0;background:transparent;border:0;border-radius:0;color:var(--tx);opacity:.65;font-size:14px}
+    .ttr-empty{padding:10px 0 14px;color:var(--mut)}
+    .ttr-hidden{justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--mut);margin:0 0 10px}
+
+    /* Sections */
+    #ttr-panel details{border-top:1px solid var(--line)}
+    #ttr-panel details[open]{padding-bottom:12px}
+    #ttr-panel summary{display:flex;justify-content:space-between;align-items:center;list-style:none;cursor:pointer;margin:0;padding:0;min-height:44px;font-size:14px;font-weight:600;color:var(--tx)}
+    #ttr-panel summary::-webkit-details-marker{display:none}
+    #ttr-panel summary::after{content:"";flex:none;width:7px;height:7px;margin-right:5px;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}
+    #ttr-panel details[open]>summary::after{transform:rotate(45deg)}
+    #ttr-panel label{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:38px;margin:0;font-size:14px;color:var(--tx)}
+    .ttr-note{font-size:12px;line-height:1.4;color:var(--mut);margin:0 0 6px}
+    .ttr-pair{display:flex;align-items:center;gap:12px}
+
+    /* Controls */
+    #ttr-panel button{background:var(--up);color:var(--tx);border:1px solid #50545b;border-radius:8px;min-height:32px;margin:0;padding:0 12px;font-family:inherit;font-size:13px;font-weight:500;line-height:1.2;cursor:pointer;height:auto;width:auto}
+    #ttr-panel input[type=number],#ttr-panel input[type=text]{width:104px;height:32px;margin:0;padding:0 10px;background:var(--well);color:var(--tx);border:1px solid var(--line);border-radius:8px;font-family:inherit;font-size:14px;line-height:1;text-align:left}
+    #ttr-panel input[type=number]{width:76px;font-variant-numeric:tabular-nums}
+    #ttr-panel input:disabled{opacity:.7}
+    #ttr-panel input.ttr-secret{width:150px;-webkit-text-security:disc;text-security:disc}
+    #ttr-panel input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:42px;height:24px;margin:0;padding:0;border:0;border-radius:12px;background:#54585f;cursor:pointer;transition:background .15s}
+    #ttr-panel input[type=checkbox]::before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s;margin:0;transform:none;box-shadow:none}
+    #ttr-panel input[type=checkbox]::after{content:none}
+    #ttr-panel input[type=checkbox]:checked{background:var(--sand)}
+    #ttr-panel input[type=checkbox]:checked::before{transform:translateX(18px);background:#1c1e20}
+    #ttr-panel input[type=color]{-webkit-appearance:none;appearance:none;flex:none;width:42px;height:24px;margin:0;padding:0;border:1px solid #6a6e75;border-radius:6px;background:none;overflow:hidden;cursor:pointer}
+    #ttr-panel input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+    #ttr-panel input[type=color]::-webkit-color-swatch{border:0;border-radius:0}
+    .ttr-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+    #ttr-panel .ttr-btns button{flex:1 1 auto;padding:0 8px}
+    #ttr-panel .ttr-mini{min-height:26px;margin-left:8px;padding:0 9px;font-size:12px}
+    #ttr-diag{width:100%;height:90px;margin-top:8px;padding:8px;background:var(--well);color:var(--tx);border:1px solid var(--line);border-radius:8px;font-size:11px}
+
+    /* API key usage, info, version */
+    .ttr-tos{margin:6px 0 0;padding:10px;background:var(--well);border-radius:8px;font-size:12px;line-height:1.4}
+    .ttr-tos b{display:block;margin-bottom:4px;font-weight:600;color:var(--tx)}
+    .ttr-tos table{width:100%;border-collapse:collapse;background:none}
+    .ttr-tos th,.ttr-tos td{padding:4px 0;border:0;background:none;text-align:left;vertical-align:top;font-size:12px;font-weight:400;color:var(--mut)}
+    .ttr-tos th{width:36%;padding-right:8px;color:var(--tx)}
+    #ttr-info{margin-bottom:10px;padding:4px 12px 12px;background:var(--well);border-radius:8px}
     #ttr-info[hidden]{display:none}
-    #ttr-panel .ttr-tos{font-size:12px;color:#bbb;padding:0;margin:2px 0 6px}
-    .ttr-tos b{display:block;padding:3px 0;color:#ffb74d}
-    .ttr-tos table{width:100%;border-collapse:collapse;background:#232323}
-    .ttr-tos th,.ttr-tos td{border:1px solid #444;padding:3px 5px;text-align:left;vertical-align:top;font-size:12px;font-weight:normal;color:#ccc}
-    .ttr-tos th{width:36%;color:#eee}
-    .ttr-log{margin:6px 0;font-size:12px}
-    .ttr-log ul{margin:2px 0 6px;padding-left:16px;list-style:disc}
-    .ttr-ver button{margin-left:8px;font-size:12px;padding:1px 6px}
-    .ttr-ver .msg{margin-left:6px}
-    .ttr-pair{display:flex;align-items:center;gap:8px}
-    #ttr-diag{width:100%;box-sizing:border-box;height:90px;margin-top:4px;background:#1b1b1b;color:#eee;border:1px solid #555;font-size:10px}
-    .ttr-hr{border:0;border-top:1px solid #444;margin:8px 0}
-    #ttr-panel summary{cursor:pointer;font-weight:bold;color:#fff;margin:0;padding:9px 0;border-top:1px solid #444;font-size:13px}
-    #ttr-banners{position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;display:flex;flex-direction:column;gap:6px;pointer-events:none}
-    .ttr-banner{pointer-events:auto;color:#fff;border-radius:8px;padding:10px 12px;font:14px/1.35 Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;justify-content:space-between;align-items:center;gap:10px}
-    .ttr-banner button{background:#fff;border:0;border-radius:4px;padding:4px 10px;font-weight:bold;cursor:pointer}
-    .ttr-banner a{color:#fff;text-decoration:underline}
+    .ttr-log{font-size:12px;line-height:1.45;color:var(--mut)}
+    .ttr-log b{display:block;margin:6px 0 4px;font-size:14px;font-weight:600;color:var(--tx)}
+    .ttr-log ul{margin:0 0 8px;padding-left:16px;list-style:disc}
+    .ttr-ver{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;border-top:1px solid var(--line);padding-top:10px;font-size:12px;color:var(--mut)}
+    .ttr-ver .cur{font-variant-numeric:tabular-nums}
+    .ttr-ver.new .cur{padding:1px 8px;border-radius:9px;background:var(--sand);color:#1c1e20;font-weight:600}
+    #ttr-panel .ttr-ver button{min-height:28px;margin-left:auto;padding:0 10px;font-size:12px}
+    #ttr-panel .ttr-ver a,#ttr-panel #ttr-info a{color:var(--sand)}
+
+    .ttr-page-hl{position:absolute;left:0;top:0;right:0;bottom:0;box-sizing:border-box;pointer-events:none;z-index:1}
+
+    #ttr-banners{position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+    .ttr-banner{pointer-events:auto;width:100%;max-width:560px;border-radius:12px;padding:12px 12px 12px 16px;font-size:15px;line-height:1.4;box-shadow:0 8px 24px rgba(0,0,0,.45);display:flex;justify-content:space-between;align-items:center;gap:12px}
+    #ttr-banners .ttr-banner button{flex:none;min-width:56px;min-height:40px;margin:0;padding:0 14px;border:0;border-radius:8px;background:#fff;color:#1c1e20;font-family:inherit;font-size:15px;font-weight:600;line-height:1;cursor:pointer}
+    #ttr-banners .ttr-banner a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+    @media (prefers-reduced-motion:reduce){#ttr-root *{transition:none!important}}
   `;
 
   let root, fab, badge, nextEl, panel, list, emptyEl, hiddenEl, banners, apiStatusEl, apiKeyEl, apiMoneyEl, verEl, notifEl;
   const notifPerm = () => ('Notification' in window ? Notification.permission : 'none'); // granted | denied | default | none
   let resizeBound = false;
+
+  // Hourglass symbol of the button
+  function hourglass() {
+    const n = (tag, attrs, kids) => {
+      const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      Object.keys(attrs).forEach((k) => e.setAttribute(k, attrs[k]));
+      (kids || []).forEach((k) => e.append(k));
+      return e;
+    };
+    return n('svg', { viewBox: '0 0 20 22', 'aria-hidden': 'true' }, [
+      n('path', { d: 'M4.5 2v3.2c0 2.6 4 4 4 5.8s-4 3.2-4 5.8V20h11v-3.2c0-2.6-4-4-4-5.8s4-3.2 4-5.8V2z', fill: 'none', stroke: '#f1f2f3', 'stroke-width': '1.6', 'stroke-linejoin': 'round' }),
+      n('path', { d: 'M2.8 2h14.4M2.8 20h14.4', stroke: '#f1f2f3', 'stroke-width': '2', 'stroke-linecap': 'round' }),
+      n('path', { d: 'M6.6 6.2h6.8c-.6 1.6-2.6 2.6-3.4 4-.8-1.4-2.8-2.4-3.4-4zM6.2 18.4c.3-2 2-3 3.8-3s3.5 1 3.8 3z', fill: '#e9b65c' })
+    ]);
+  }
 
   function buildUI() {
     if (!document.getElementById('ttr-style')) document.head.append(el('style', { id: 'ttr-style', textContent: css }));
@@ -857,12 +990,13 @@
 
     banners = banners || el('div', { id: 'ttr-banners' });
     badge = el('span', { id: 'ttr-badge' });
-    fab = el('button', { id: 'ttr-fab', title: T('fabTitle'), textContent: '\u23F3' }, [badge]);
+    fab = el('button', { id: 'ttr-fab', title: T('fabTitle') }, [hourglass(), badge]);
+    fab.setAttribute('aria-label', T('fabTitle'));
     nextEl = el('span', { id: 'ttr-next' });
     fab.append(nextEl);
     Object.keys(rowEls).forEach((k) => delete rowEls[k]);
     list = el('div', { className: 'ttr-list' });
-    emptyEl = el('div', { textContent: T('noTimers') });
+    emptyEl = el('div', { className: 'ttr-empty', textContent: T('noTimers') });
     const showHidden = el('button', { type: 'button', textContent: T('showHidden') });
     showHidden.addEventListener('click', () => {
       timers = load(KEY_TIMERS, timers);
@@ -884,6 +1018,7 @@
       i.addEventListener('change', () => {
         cfg[key] = i.checked; saveCfg();
         if (key === 'apiMoney') resetApiMoney();
+        colourOverview();
         if (key === 'notify' && i.checked && 'Notification' in window && Notification.permission === 'default') {
           try { Notification.requestPermission(); } catch (e) { /* ignore */ }
         }
@@ -915,9 +1050,9 @@
     });
     ['data-lpignore', 'data-1p-ignore', 'data-bwignore', 'data-form-type'].forEach((a) => keyInput.setAttribute(a, a === 'data-form-type' ? 'other' : 'true'));
     verEl = el('div', { className: 'ttr-ver' });
-    notifEl = el('div', { style: 'font-size:12px;color:#aaa;margin:2px 0 4px' });
-    apiMoneyEl = el('div', { style: 'font-size:12px;color:#aaa;margin:2px 0 6px' });
-    apiStatusEl = el('div', { style: 'font-size:12px;color:#aaa;margin:2px 0 4px' });
+    notifEl = el('div', { className: 'ttr-note' });
+    apiMoneyEl = el('div', { className: 'ttr-note' });
+    apiStatusEl = el('div', { className: 'ttr-note' });
 
     const addLabel = el('input', { type: 'text', placeholder: T('name'), value: T('defaultName') });
     const addMin = el('input', { type: 'number', min: 1, max: 10080, value: cfg.durationMin });
@@ -1012,17 +1147,18 @@
         el('label', {}, [T('colGhost'), colInput('colGhost')]),
         el('label', {}, [T('moneyIn'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyIn'), colInput('colIn')])]),
         el('label', {}, [T('moneyOut'), el('span', { className: 'ttr-pair' }, [chk('hlMoneyOut'), colInput('colOut')])]),
+        el('label', {}, [T('hlPage'), chk('hlPage')]),
         el('label', {}, [T('apiMoney'), chk('apiMoney')]),
         apiMoneyEl,
         el('label', {}, [T('colWarn'), colInput('colWarn')]),
         el('label', {}, [T('colExp'), colInput('colExp')]),
         el('label', {}, [T('colBanner'), colInput('colBanner')]),
-        colReset
+        el('div', { className: 'ttr-btns' }, [colReset])
       ]),
       section(T('manual'), 'manualOpen', [
         el('label', {}, [T('name'), addLabel]),
         el('label', {}, [T('minutes'), addMin]),
-        addBtn
+        el('div', { className: 'ttr-btns' }, [addBtn])
       ]),
       verEl
     ]);
@@ -1032,6 +1168,7 @@
     let moved = false;
     fab.addEventListener('pointerdown', (e) => {
       const r = fab.getBoundingClientRect();
+      dragging = true;
       drag = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top };
       moved = false;
       try { fab.setPointerCapture(e.pointerId); } catch (err) { /* not critical */ }
@@ -1047,11 +1184,11 @@
       e.preventDefault();
     });
     fab.addEventListener('pointerup', () => {
-      if (drag && drag.pos) save(KEY_POS, drag.pos);
-      drag = null;
+      if (drag && drag.pos) { save(KEY_POS, withBottom(drag.pos)); applyFabPos(load(KEY_POS, null)); }
+      drag = null; dragging = false;
     });
     // Interrupted by the system (page change, gesture): back to the saved position
-    fab.addEventListener('pointercancel', () => { drag = null; moved = false; applyFabPos(load(KEY_POS, null)); });
+    fab.addEventListener('pointercancel', () => { drag = null; dragging = false; moved = false; applyFabPos(load(KEY_POS, null)); });
     fab.addEventListener('click', (e) => {
       if (moved) { moved = false; e.preventDefault(); return; } // it was a drag, not a tap
       panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
@@ -1062,7 +1199,8 @@
     });
 
     root = el('div', { id: 'ttr-root' }, [panel, fab]);
-    document.body.append(banners, root);
+    // Outside of <body>: a transform or filter on the body would move position:fixed elements
+    document.documentElement.append(banners, root);
 
     applyFabPos(load(KEY_POS, null));
     if (cfg.panelOpen) { panel.style.display = 'block'; placePanel(); } // restore the open state after a reload
@@ -1080,7 +1218,7 @@
 
   // ---------- Position of button and panel ----------
   const KEY_POS = 'ttr_pos_v1';
-  const FAB = 40;
+  const FAB = 44;
 
   const clampPos = (x, y) => ({
     x: Math.max(0, Math.min(window.innerWidth - FAB, x)),
@@ -1088,13 +1226,58 @@
   });
   // The browser itself keeps the button on screen (CSS min). The saved position is only changed by dragging,
   // so a window that is briefly smaller while a page loads can no longer move the button.
+  // Torn PDA shows bars above the page on some pages (e.g. profiles). The page area then starts lower and is shorter, so the
+  // same distance from the top is a different place on the screen. The lower edge stays, so PDA uses the distance from it.
+  const isPda = () => !!window.flutter_inappwebview;
+  const pageH = () => (document.compatMode === 'CSS1Compat' && document.documentElement.clientHeight) || window.innerHeight;
+  const withBottom = (pos) => ({ x: pos.x, y: pos.y, h: pageH() });
+  const BAR_MAX = 120; // a larger difference is the keyboard: the button then stays where it is, behind the keyboard
+  let smallSince = 0;
+  let posRaw = null; // saved position that is currently applied
+  let dragging = false;
   function applyFabPos(pos) {
+    posRaw = JSON.stringify(pos);
     const ok = pos && isFinite(pos.x) && isFinite(pos.y);
     fab.style.left = ok ? 'min(' + pos.x + 'px, calc(100% - ' + FAB + 'px))' : 'auto';
     fab.style.top = ok ? 'min(' + pos.y + 'px, calc(100% - ' + FAB + 'px))' : 'auto';
+    if (ok && isPda() && pos.h) {
+      const gap = pos.h - pos.y;
+      if (smallSince >= 0) fab.style.top = 'max(0px, calc(100% - ' + gap + 'px), ' + (pos.y - BAR_MAX) + 'px)';
+    }
     fab.style.right = ok ? 'auto' : '8px';
     fab.style.bottom = ok ? 'auto' : '70px';
     placePanel();
+  }
+
+  // The button may have been moved in another tab (Torn PDA keeps several tabs open)
+  function syncFabPos() {
+    if (dragging) return;
+    let pos = load(KEY_POS, null);
+    if (pos && isPda() && !pos.h && pageH() > 450) { pos = withBottom(pos); save(KEY_POS, pos); } // saved by an older version
+    // Page area much smaller for 20 s and nothing is being typed: not the keyboard, so bring the button back into view
+    const small = !!(pos && pos.h && isPda() && pageH() < pos.h - BAR_MAX);
+    const typing = /^(input|textarea|select)$/i.test((document.activeElement || {}).tagName || '');
+    let force = false;
+    if (!small) { force = smallSince < 0; smallSince = 0; }
+    else if (!smallSince) smallSince = Date.now();
+    else if (smallSince > 0 && !typing && Date.now() - smallSince > 20000) { smallSince = -1; force = true; }
+    if (force || JSON.stringify(pos) !== posRaw) applyFabPos(pos);
+  }
+  // Log for the diagnostics: where the button was drawn and how large the page area was. Only changes are recorded.
+  const KEY_POSLOG = 'ttr_poslog_v1';
+  let posLogLast = '';
+  function logFabPos() {
+    const v = window.visualViewport;
+    if (dragging || document.hidden || (v && v.offsetTop < 0)) return; // < 0: page is being pulled down
+    const r = fab.getBoundingClientRect(), d = document.documentElement;
+    const line = 'button ' + Math.round(r.left) + ',' + Math.round(r.top) + ' size ' + Math.round(r.width) + ' | window ' + window.innerWidth + 'x' + window.innerHeight +
+      ' page ' + d.clientWidth + 'x' + d.clientHeight + ' screen ' + screen.width + 'x' + screen.height +
+      (v ? ' zoom ' + v.scale.toFixed(2) + ' offset ' + Math.round(v.offsetLeft) + ',' + Math.round(v.offsetTop) : '') + ' | saved ' + posRaw;
+    if (line === posLogLast) return;
+    posLogLast = line;
+    const log = load(KEY_POSLOG, []);
+    log.push(new Date().toTimeString().slice(0, 8) + ' ' + location.pathname + ' ' + line);
+    save(KEY_POSLOG, log.slice(-20));
   }
 
   // Panel opens above (button in the lower half) or below the button, aligned left/right
@@ -1104,7 +1287,7 @@
     const vh = window.innerHeight;
     const fr = fab.getBoundingClientRect();
     const fx = fr.left;
-    const fy = fr.top;
+    const fy = Math.min(fr.top, vh - FAB); // the button can be behind the keyboard
     const w = panel.offsetWidth; // real width including padding and border
     const left = fx + FAB / 2 < vw / 2 ? fx : fx + FAB - w;
     panel.style.left = Math.max(8, Math.min(vw - w - 8, left)) + 'px';
@@ -1112,11 +1295,11 @@
     if (fy > vh / 2) {
       panel.style.top = 'auto';
       panel.style.bottom = (vh - fy + 6) + 'px';
-      panel.style.maxHeight = Math.max(120, fy - 14) + 'px';
+      panel.style.maxHeight = Math.max(120, fy - 36) + 'px';
     } else {
       panel.style.bottom = 'auto';
       panel.style.top = (fy + FAB + 6) + 'px';
-      panel.style.maxHeight = Math.max(120, vh - fy - FAB - 14) + 'px';
+      panel.style.maxHeight = Math.max(120, vh - fy - FAB - 36) + 'px';
     }
   }
 
@@ -1153,16 +1336,16 @@
         const col = np === 'granted' ? '#81c784' : np === 'default' ? '#ffb74d' : '#ef9a9a';
         const sk = { granted: 'nsGranted', denied: 'nsDenied', default: 'nsDefault', none: 'nsNone' }[np];
         notifEl.append(T('notifState') + ': ', el('span', { style: 'color:' + col + ';font-weight:bold', textContent: T(sk) }));
-        const mk = (txt, fn) => { const b = el('button', { type: 'button', textContent: txt, style: 'margin-left:8px;font-size:12px;padding:1px 6px' }); b.addEventListener('click', fn); return b; };
+        const mk = (txt, fn) => { const b = el('button', { type: 'button', className: 'ttr-mini', textContent: txt }); b.addEventListener('click', fn); return b; };
         if (np === 'default') notifEl.append(mk(T('nsAllow'), () => { try { Promise.resolve(Notification.requestPermission()).then(() => { notifEl.dataset.k = ''; }); } catch (e) { /* ignore */ } }));
         if (np === 'granted') notifEl.append(mk(T('nsTest'), () => { try { new Notification('Torn Trade', { body: T('nsTestBody') }); } catch (e) { /* ignore */ } }));
       }
       const am = !cfg.apiMoney || !apiKey() ? { k: 'amOff' } : !(cfg.hlMoneyIn || cfg.hlMoneyOut) ? { k: 'amHl' } : (apiTr.st || { k: 'amWait' });
       setText(apiMoneyEl, T(am.k, am.a));
-      apiMoneyEl.style.color = am.k === 'amOk' ? '#81c784' : /^am(Access|Err|Net)$/.test(am.k) || (cfg.apiMoney && /^am(Off|Hl)$/.test(am.k)) ? '#ffb74d' : '#aaa';
+      apiMoneyEl.style.color = am.k === 'amOk' ? '#81c784' : /^am(Access|Err|Net)$/.test(am.k) || (cfg.apiMoney && /^am(Off|Hl)$/.test(am.k)) ? '#ffb74d' : '';
       const bad = !apiKey() && load(KEY_BAD, null);
       if (apiKeyEl !== document.activeElement && apiKeyEl.value !== (cfg.apiKey || '')) apiKeyEl.value = cfg.apiKey || '';
-      apiStatusEl.style.color = bad ? '#ef9a9a' : '#aaa';
+      apiStatusEl.style.color = bad ? '#ef9a9a' : '';
       apiStatusEl.textContent = bad ? T('apiKey') + ': ' + T(validKey(PDA_KEY) ? 'stPdaBad' : 'stRemoved', bad.code) : T('nameLookup', apiStatus ? T(apiStatus.k, apiStatus.a) : (apiKey() ? T('stReady') : T('stNoKey')));
       renderList(ids, now, warnMs);
     }
@@ -1175,6 +1358,10 @@
     const next = ids.map((id) => timers[id].expiresAt - now).filter((r) => r > 0).sort((a, b) => a - b)[0];
     nextEl.style.display = next ? 'block' : 'none';
     if (next) { nextEl.textContent = fmtShort(next); nextEl.className = next <= warnMs ? 'warn' : ''; }
+    // Ring of the button: time left of the trade that expires next
+    const nt = next && ids.map((id) => timers[id]).find((t) => t.expiresAt - now === next);
+    fab.style.setProperty('--p', nt ? Math.max(2, Math.min(100, next / (nt.total || MAX_TRADE_MS) * 100)).toFixed(1) + '%' : '0%');
+    fab.classList.toggle('warn', !!next && next <= warnMs);
   }
 
   // The rows stay in place and only their content is updated: rebuilding them every second could swallow a tap
@@ -1291,6 +1478,7 @@
     if (id) { syncFromPage(id); syncMoney(id); }
     else if (/trade\.php/i.test(location.pathname)) scanTradeList();
     syncMoneyApi();
+    colourOverview();
 
     const now = Date.now();
     const warnMs = cfg.warnMin * 60000;
@@ -1313,6 +1501,8 @@
     syncBanners();
     updateBannerText();
     render();
+    syncFabPos();
+    logFabPos();
   }
 
   function init() {

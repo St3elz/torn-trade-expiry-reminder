@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.19.0] - Unreleased
+
+Contains all changes of the test versions 1.17.2 to 1.18.1.
+
+### Added
+- Optional **Colour the trade overview**: shows the highlight colours on the Trade page itself. Off by default.
+- The diagnostics show the money status of each timer and the last positions of the hourglass button.
+
+### Changed
+- New look: each timer row empties as the time runs out, a ring on the hourglass button shows the trade that expires next, switches and larger controls.
+- The text colour of the banner adapts to the banner colour.
+- **Read money via API** checks current trades more often: every 30 seconds on the Trade page, with details about once a minute per trade. The purpose of the API key usage is unchanged.
+
+### Fixed
+- A timer could disappear when there were two trades with the same partner.
+- A timer could disappear while adding money to a trade.
+- Torn PDA: the partner name was not read in the trade view.
+- Torn PDA: the hourglass button moved when PDA showed an additional bar or the keyboard, and was in different places in different tabs.
+- Money highlights appeared late or were lost after changing pages.
+- Money that was added later was not always recognised via the API.
+- A trade could get the money highlight of the trade opened before it.
+
 ## [1.17.1] - 2026-12-23
 
 ### Changed

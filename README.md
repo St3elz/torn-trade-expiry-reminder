@@ -14,9 +14,9 @@ Never lose a trade to the 6-hour timer again.
   <img src="screenshots/timer-list.png" width="330" alt="Timer list">
 </p>
 
-1. Timers with partner, trade title, remaining time and a bar for the time left. Purple = Ghost Trade, green = money received, orange = money sent. Tap a timer to open the trade.
+1. Each row empties from right to left as the time runs out. Purple = Ghost Trade, green = money received, orange = money sent. Tap a timer to open the trade.
 2. Collapsible sections Settings, Highlighting and Manual timer.
-3. Hourglass button: opens the list, shows the time until the next trade expires and can be dragged anywhere.
+3. Hourglass button: opens the list, the ring and the time show the trade that expires next. It can be dragged anywhere.
 
 ### 2. Settings
 
@@ -37,8 +37,9 @@ Never lose a trade to the 6-hour timer again.
 
 1. Highlighted timers.
 2. Colours for Ghost Trade, money received and money sent; the money highlights can be switched on and off.
-3. Read money via API: reads the money of your ongoing trades with the official Torn API (off by default, Limited Access key).
-4. Colours for warning, expired and banner, and Reset colours.
+3. Colour the trade overview: shows the same colours on the Trade page itself (off by default).
+4. Read money via API: reads the money of your ongoing trades with the official Torn API (off by default, Limited Access key).
+5. Colours for warning, expired and banner, and Reset colours.
 
 ### 4. Manual timer
 
@@ -67,7 +68,15 @@ Never lose a trade to the 6-hour timer again.
 1. The banner shows partner, trade title and remaining time, with a link to the trade. It stays until you press OK or the timer is gone.
 2. In the warning window the time on the hourglass turns orange, the red badge shows the number of urgent trades.
 
-### 7. Info box
+### 7. Coloured trade overview
+
+<p align="center">
+  <img src="screenshots/trade-overview.png" width="420" alt="Coloured trade overview">
+</p>
+
+Simplified demo page. With **Colour the trade overview** switched on, your current trades get the same colours as in the timer list. Past trades are not coloured.
+
+### 8. Info box
 
 <p align="center">
   <img src="screenshots/info.png" width="330" alt="Info box">
@@ -76,7 +85,7 @@ Never lose a trade to the 6-hour timer again.
 1. Info symbol: opens and closes the box.
 2. Author, license, latest changes and a link to the full changelog.
 
-### 8. Version check (Torn PDA)
+### 9. Version check (Torn PDA)
 
 <p align="center">
   <img src="screenshots/version-check.png" width="330" alt="Version check (Torn PDA)">
@@ -84,7 +93,7 @@ Never lose a trade to the 6-hour timer again.
 
 1. Installed version and button to look for a newer version.
 
-### 9. New version available (Torn PDA)
+### 10. New version available (Torn PDA)
 
 <p align="center">
   <img src="screenshots/version-check-update.png" width="330" alt="New version available (Torn PDA)">
@@ -102,8 +111,9 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 - **Ghost Trade highlighting:** if the trade description contains `Ghost Trade` or `GT` (any capitalization, as a separate word), the timer is shown in purple with a ghost icon.
 - **Money highlighting (optional):** when you open a trade, the script reads the money shown for both sides ("$N in trade"). If your partner has put in money, the trade is highlighted in green (💰); if you have put in money, in orange (💸). Both can be switched on separately under **Highlighting**. The status is saved when you open the trade, so it is shown in the timer list afterwards.
 - **Follows the Torn script rules:** The script makes no requests of its own to torn.com. The money status is read when you open a trade yourself. Optional name lookups and the optional automatic money status use the official Torn API.
-- **Tap a timer to open the trade.** A bar shows how much of the time is left.
-- The hourglass button shows the time until the next trade expires (for example `3h56` or `12m`).
+- **Tap a timer to open the trade.** Each row empties as the time runs out.
+- The hourglass button shows the time until the next trade expires (for example `3h56` or `12m`), and a ring that empties with it.
+- **Colour the trade overview (optional):** shows the highlight colours on the Trade page itself. It only changes the display and is off by default.
 - **Version check:** the installed version is shown below the Manual timer section and highlighted when a newer version is available on GitHub (checked at most every 6 hours, no data is sent). A **Check for updates** button next to it starts the check manually.
 - **All highlight colours are configurable** (Ghost Trade, money received, money sent, warning, expired, banner), with a reset button.
 - **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
@@ -146,7 +156,7 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 | --- | --- |
 | Trade duration (min) | Fallback length (default 360) used only if no countdown can be read. |
 | Warn before (min) | How long before expiry you get warned (default 10). |
-| Sound / Vibration / Notification | Switch each alert on or off. Below the checkbox the script shows whether notifications are allowed (allowed / blocked / not allowed yet / not available). With "not allowed yet" there is an Allow button, with "allowed" a Send test button. |
+| Sound / Vibration / Notification | Switch each alert on or off. Below the switch the script shows whether notifications are allowed (allowed / blocked / not allowed yet / not available). With "not allowed yet" there is an Allow button, with "allowed" a Send test button. |
 | Torn API key | Optional, see below. |
 | Restart current trade | Resets the timer of the trade you have open. |
 | Copy diagnostics | Copies a short snapshot of the page structure. Useful for bug reports. |
@@ -160,7 +170,7 @@ By default the script reads partner names directly from the page, so no API key 
 If you add an API key (Torn PDA fills it in automatically), the script uses it to look up player names by ID:
 
 - For names only basic profile data is requested: your own ID and the partner's name.
-- Optional: with "Read money via API" (Highlighting section, off by default) the script reads the money of your ongoing trades with the official Torn API, without opening them. This needs a key with Limited Access. The list is checked at most once a minute while Torn is visible, details are only requested for trades that have changed.
+- Optional: with "Read money via API" (Highlighting section, off by default) the script reads the money of your ongoing trades with the official Torn API, without opening them. This needs a key with Limited Access. While Torn is visible, the list is checked about once a minute (every 30 seconds on the Trade page). Details are requested for changed trades, shortly afterwards once more to be sure, and about once a minute for each current trade while you are on the Trade page. With two trades that is roughly four requests per minute.
 - The key is stored locally in your browser (`localStorage` on torn.com) and is only sent to `api.torn.com`.
 - Names are cached locally to keep API calls low. If Torn rejects a key (incorrect, paused or disabled), the script removes it and stops using it. After other API errors it pauses all requests, from 60 seconds up to 1 hour depending on the error.
 
@@ -180,6 +190,7 @@ If you are not comfortable with this, leave the key empty.
 - **Wrong or missing name:** add an API key, or press *Copy diagnostics* and attach the result to an issue.
 - **Time is a bit off:** Torn shows the remaining time with minute precision, so the reminder can be up to a minute early or late.
 - **Button in the way:** drag it to another spot. Its position is saved.
+- **Money not highlighted:** switch on *Money received* / *Money sent* and open the trade, or use *Read money via API*. New money can take up to a minute to appear.
 - **Broken after a Torn update:** open an issue and attach the diagnostics output.
 
 ## Notes
