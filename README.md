@@ -27,7 +27,7 @@ Never lose a trade to the 6-hour timer again.
 1. Trade duration and warning time.
 2. Alerts: sound, vibration and notification, with the notification status and a Send test button.
 3. Torn API key (optional) with the overview of the API key usage.
-4. Restart the timer of the open trade, copy diagnostics for bug reports.
+4. Read the time of the open trade again, copy diagnostics for bug reports.
 
 ### 3. Highlighting
 
@@ -76,7 +76,15 @@ Never lose a trade to the 6-hour timer again.
 
 Simplified demo page. With **Colour the trade overview** switched on, your current trades get the same colours as in the timer list. Past trades are not coloured.
 
-### 8. Info box
+### 8. Question about the API key (Torn PDA)
+
+<p align="center">
+  <img src="screenshots/pda-key.png" width="330" alt="Question about the API key (Torn PDA)">
+</p>
+
+1. Shown once in Torn PDA. The key of the app is only used after you press Use key. The names also work without it.
+
+### 9. Info box
 
 <p align="center">
   <img src="screenshots/info.png" width="330" alt="Info box">
@@ -85,7 +93,7 @@ Simplified demo page. With **Colour the trade overview** switched on, your curre
 1. Info symbol: opens and closes the box.
 2. Author, license, latest changes and a link to the full changelog.
 
-### 9. Version check (Torn PDA)
+### 10. Version check (Torn PDA)
 
 <p align="center">
   <img src="screenshots/version-check.png" width="330" alt="Version check (Torn PDA)">
@@ -93,7 +101,7 @@ Simplified demo page. With **Colour the trade overview** switched on, your curre
 
 1. Installed version and button to look for a newer version.
 
-### 10. New version available (Torn PDA)
+### 11. New version available (Torn PDA)
 
 <p align="center">
   <img src="screenshots/version-check-update.png" width="330" alt="New version available (Torn PDA)">
@@ -116,7 +124,7 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 - **Colour the trade overview (optional):** shows the highlight colours on the Trade page itself. It only changes the display and is off by default.
 - **Version check:** the installed version is shown below the Manual timer section and highlighted when a newer version is available on GitHub (checked at most every 6 hours, no data is sent). A **Check for updates** button next to it starts the check manually.
 - **All highlight colours are configurable** (Ghost Trade, money received, money sent, warning, expired, banner), with a reset button.
-- **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically a few seconds after you open the Trade page.
+- **Past Trades are ignored.** Completed, cancelled or expired trades disappear from the timer list automatically after you open the Trade page or the finished trade.
 - Floating hourglass button that you can **drag anywhere**, so it does not cover the chat send button. The position is saved.
 - Collapsible **Settings**, **Highlighting** and **Manual timer** sections (handy on a phone).
 - **Info box**, opened with the info symbol (i) at the top right of the panel: author, license and the latest changes.
@@ -154,12 +162,13 @@ In desktop Tampermonkey the **Check for updates** button is not shown (torn.com 
 
 | Setting | Description |
 | --- | --- |
-| Trade duration (min) | Fallback length (default 360) used only if no countdown can be read. |
+| Trade duration (min) | Default length for a manual timer (default 360). |
 | Warn before (min) | How long before expiry you get warned (default 10). |
 | Sound / Vibration / Notification | Switch each alert on or off. Below the switch the script shows whether notifications are allowed (allowed / blocked / not allowed yet / not available). With "not allowed yet" there is an Allow button, with "allowed" a Send test button. |
+| Use the Torn PDA key | Torn PDA only: use the API key of the app. The script asks once, you can change it here at any time. |
 | Torn API key | Optional, see below. |
-| Restart current trade | Resets the timer of the trade you have open. |
-| Copy diagnostics | Copies a short snapshot of the page structure. Useful for bug reports. |
+| Read time again | Reads the remaining time of the open trade from the page again. |
+| Copy diagnostics | Copies a short snapshot of the page. Useful for bug reports. It contains partner names, trade descriptions and amounts, but never your API key. |
 
 All sections start collapsed. Tap a heading to open or close it; the state is remembered.
 
@@ -167,12 +176,13 @@ All sections start collapsed. Tap a heading to open or close it; the state is re
 
 By default the script reads partner names directly from the page, so no API key is needed.
 
-If you add an API key (Torn PDA fills it in automatically), the script uses it to look up player names by ID:
+If you add an API key, the script uses it to look up player names by ID. In Torn PDA the script asks first whether it may use the key of the app; without your consent it is not used.
 
 - For names only basic profile data is requested: your own ID and the partner's name.
 - Optional: with "Read money via API" (Highlighting section, off by default) the script reads the money of your ongoing trades with the official Torn API, without opening them. This needs a key with Limited Access. While Torn is visible, the list is checked about once a minute (every 30 seconds on the Trade page). Details are requested for changed trades, shortly afterwards once more to be sure, and about once a minute for each current trade while you are on the Trade page. With two trades that is roughly four requests per minute.
 - The key is stored locally in your browser (`localStorage` on torn.com) and is only sent to `api.torn.com`.
-- Names are cached locally to keep API calls low. If Torn rejects a key (incorrect, paused or disabled), the script removes it and stops using it. After other API errors it pauses all requests, from 60 seconds up to 1 hour depending on the error.
+- For API v2 the key is sent in a header, so it does not appear in the address. If the browser does not support that, it is added to the address.
+- Names are cached locally for 30 days to keep API calls low. If Torn rejects a key (incorrect, paused or disabled), the script removes it and stops using it. After other API errors it pauses all requests, from 60 seconds up to 1 hour depending on the error.
 
 | API key usage | |
 | --- | --- |
@@ -189,6 +199,7 @@ If you are not comfortable with this, leave the key empty.
 - **No timers:** open the Trade page (`trade.php`) and wait a few seconds. Only trades in the *Current Trades* list with a running countdown are tracked.
 - **Wrong or missing name:** add an API key, or press *Copy diagnostics* and attach the result to an issue.
 - **Time is a bit off:** Torn shows the remaining time with minute precision, so the reminder can be up to a minute early or late.
+- **No sound:** browsers can block sound until you have tapped the page once. The alarm is then played with your first tap, as long as the warning is still open.
 - **Button in the way:** drag it to another spot. Its position is saved.
 - **Money not highlighted:** switch on *Money received* / *Money sent* and open the trade, or use *Read money via API*. New money can take up to a minute to appear.
 - **Broken after a Torn update:** open an issue and attach the diagnostics output.

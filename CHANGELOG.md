@@ -2,7 +2,32 @@
 
 All notable changes to this project are documented in this file.
 
-## [1.19.0] - Unreleased
+## [1.19.1] - Unreleased
+
+Contains the results of a code audit of 1.19.0-dev.
+
+### Added
+- Torn PDA: the script asks once before it uses the API key of the app. A switch in the settings changes the choice later.
+- Message when an API key has the wrong format. Such a key is not saved.
+- If the browser blocks the sound, the alarm is played with the first tap, as long as a warning is open.
+- Note about the content of the diagnostics.
+
+### Changed
+- "Restart current trade" is now **Read time again**: it reads the remaining time from the page instead of setting it to 6 hours.
+- For API v2 the key is sent in the `Authorization` header instead of the address.
+- Player names loaded with the API are refreshed after 30 days.
+
+### Fixed
+- A trade page that was open for a while in another tab could overwrite the correct time. Warnings then failed or were repeated every few seconds. It could also remove newer timers or bring back finished trades.
+- Finished trades are removed when you open them, also if the timer came from the overview.
+- The countdown is only read from the trade itself, no longer from the chat or from comments.
+- Fewer API requests when a timer belongs to a trade that is no longer running.
+- The page for a new trade (`userID=...`) was mistaken for an existing trade.
+- After shortening the warning time, banners outside of it disappear.
+- A warning time of 0 became 10 instead of the minimum 1.
+- Old timers are removed when the trade overview is completely empty.
+
+## [1.19.0] - not released (dev branch only)
 
 Contains all changes of the test versions 1.17.2 to 1.18.1.
 
